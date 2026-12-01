@@ -42,6 +42,9 @@ final class UsageStore {
     private var liveReadings: [LimitReading] = []
     /// When the plugin or the status line last saved the limits, for Settings.
     var liveLimitsUpdated: Date? { liveReadings.map(\.date).max() }
+    /// When Claude Desktop paused its plan usage samples, from its log (see `DesktopSampling`).
+    private(set) var desktopPausedSince: Date?
+    private var desktopLogChecked = Date.distantPast
     /// The last week's plan requests, kept between scans for `refreshPlan`.
     private var planRequestCache: [PlanEstimator.Usage] = []
     private var isReadingPlan = false
@@ -177,13 +180,17 @@ final class UsageStore {
     func refreshPlan() {
         guard hasScanned, !isScanning, !isReadingPlan else { return }
         isReadingPlan = true
+        // Desktop's log is larger and says little that's new, so once a minute.
+        let readLog = Date.now.timeIntervalSince(desktopLogChecked) > 60 && !Self.isTesting
+        if readLog { desktopLogChecked = .now }
         Task {
-            let (plan, readings) = await Task.detached(priority: .utility) {
-                (PlanUsageReader.read(), LiveLimitsReader.read(prune: false))
+            let (plan, readings, paused) = await Task.detached(priority: .utility) {
+                (PlanUsageReader.read(), LiveLimitsReader.read(prune: false), readLog ? DesktopSampling.pausedSince() : nil)
             }.value
             self.isReadingPlan = false
             self.desktopPlanUsage = plan
             self.liveReadings = readings
+            if readLog, self.desktopPausedSince != paused { self.desktopPausedSince = paused }
             // Even without new readings, a window may just have reset.
             self.updatePlanUsage()
         }

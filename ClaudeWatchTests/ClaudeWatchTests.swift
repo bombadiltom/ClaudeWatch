@@ -429,3 +429,34 @@ extension UsageEntry {
         )
     }
 }
+
+final class DesktopSamplingTests: XCTestCase {
+    private func date(_ text: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return formatter.date(from: text)
+    }
+
+    func testPausedUntilItResumesOrRestarts() {
+        let paused = """
+        2026-11-30 13:09:17 [info] [plan-usage] config: poll requires tray open within 86400000ms
+        2026-11-30 13:24:18 [info] [plan-usage] background poll paused: tray not opened recently
+        2026-11-30 13:30:00 [info] LocalSessions.sendMessage: sessionId=local_acme
+        """
+        XCTAssertEqual(DesktopSampling.pausedSince(in: paused), date("2026-11-30 13:24:18"))
+        XCTAssertNil(DesktopSampling.pausedSince(in: paused + "\n2026-11-30 16:53:54 [info] [plan-usage] background poll resumed"))
+        XCTAssertNil(DesktopSampling.pausedSince(in: paused + "\n2026-12-01 08:00:00 [info] [plan-usage] config: poll requires tray open within 86400000ms"))
+        XCTAssertNil(DesktopSampling.pausedSince(in: "2026-11-30 13:30:00 [info] nothing about it"))
+    }
+
+    func testReadsTheEndOfTheLog() throws {
+        let log = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".log")
+        defer { try? FileManager.default.removeItem(at: log) }
+        let filler = String(repeating: "2026-11-30 12:00:00 [info] filler\n", count: 100)
+        try (filler + "2026-11-30 13:24:18 [info] [plan-usage] background poll paused: tray not opened recently\n")
+            .write(to: log, atomically: true, encoding: .utf8)
+        XCTAssertEqual(DesktopSampling.pausedSince(log: log, tailBytes: 200), date("2026-11-30 13:24:18"))
+        XCTAssertNil(DesktopSampling.pausedSince(log: log.appendingPathExtension("missing")))
+    }
+}

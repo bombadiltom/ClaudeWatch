@@ -46,6 +46,15 @@ final class SnapshotTests: XCTestCase {
             LimitReading(id: PlanUsageReader.weekly, utilization: 62, resetsAt: now.addingTimeInterval(3.2 * 86_400), date: now.addingTimeInterval(-60)),
         ], now: now)
         try render(PlanUsageView(usage: live).padding(14).frame(width: 380), to: dir.appendingPathComponent("plan-live.png"))
+
+        // An hour-old reading while Desktop has paused its samples.
+        var old = try XCTUnwrap(live)
+        old.liveAsOf = old.liveAsOf.map { $0.addingTimeInterval(-3600) }
+        old.asOf = old.asOf.addingTimeInterval(-3600)
+        try render(
+            PlanUsageView(usage: old, desktopPausedSince: .now.addingTimeInterval(-86_400)).padding(14).frame(width: 380),
+            to: dir.appendingPathComponent("plan-desktop-paused.png")
+        )
     }
 
     private func render<V: View>(_ view: V, to url: URL) throws {

@@ -43,7 +43,7 @@ struct MenuContentView: View {
                 }
                 .padding(.vertical, 6)
             } else {
-                PlanUsageView(usage: store.planUsage)
+                PlanUsageView(usage: store.planUsage, desktopPausedSince: store.desktopPausedSince)
                 SummaryView(totals: store.report.overall)
 
                 ScrollView {
@@ -190,6 +190,8 @@ private struct Metric: View {
 
 struct PlanUsageView: View {
     let usage: PlanUsage?
+    /// When Claude Desktop paused its samples (see `DesktopSampling`).
+    var desktopPausedSince: Date? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -231,15 +233,36 @@ struct PlanUsageView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                desktopPausedWarning
             } else {
                 Text("Claude Desktop records your 5-hour and weekly plan usage while it runs. Open Claude Desktop, or set up ClaudeWatch's Claude Code plugin in Settings, to see it here.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                desktopPausedWarning
             }
         }
         .padding(10)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    /// Shown once the numbers are getting old while Desktop isn't sampling: its samples are the only
+    /// ones that see Desktop chats and Cowork without a Claude Code session running.
+    @ViewBuilder private var desktopPausedWarning: some View {
+        if let desktopPausedSince {
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                if usage.map({ $0.isStale(now: context.date) }) ?? true {
+                    Label(Self.pausedWarning(since: desktopPausedSince, now: context.date), systemImage: "pause.circle")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    static func pausedWarning(since: Date, now: Date = .now) -> String {
+        "Claude Desktop paused its readings at \(time(since, now: now)), because its menu bar icon wasn't opened for a day. Click the icon to resume them for a day, Desktop chats and Cowork included."
     }
 
     /// "Claude Code · 13:26" or "Claude Desktop · 13:26", whichever reported last, or
@@ -278,9 +301,9 @@ struct PlanUsageView: View {
         let estimated = usage.limits.contains(where: \.isEstimated)
         switch (usage.isLive, estimated) {
         case (true, false):
-            return "Claude Code gets these with every response. They count all your use, Desktop and Cowork included."
+            return "Claude Code gets these with every response. They count all your use, but Desktop chats and Cowork only show up with the next reading."
         case (true, true):
-            return "Claude Code gets these with every response, Desktop and Cowork included. ≈ adds your Claude Code use since its last one."
+            return "Claude Code gets these with every response. ≈ adds your Claude Code use since the last one. Desktop chats and Cowork only show up with the next reading."
         case (false, true):
             return "≈ adds your Claude Code use on this Mac. Chats, Cowork and other devices only count from Desktop's next reading, so it can run low. ClaudeWatch's Claude Code plugin gives exact numbers."
         case (false, false):

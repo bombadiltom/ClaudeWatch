@@ -381,3 +381,37 @@ enum PlanEstimator {
         plan.lazy.filter { $0.date > date }.reduce(0) { $0 + $1.value }
     }
 }
+
+/// Whether Claude Desktop is taking its plan usage samples. It polls every 15 minutes only while its
+/// menu bar icon has been opened within the last day, and logs when it stops and starts again:
+/// `2026-11-30 13:24:18 [info] [plan-usage] background poll paused: tray not opened recently`.
+enum DesktopSampling {
+    static let defaultLog: URL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Logs/Claude/main.log")
+
+    /// When Desktop paused its sampling, or nil if it's sampling, or the log doesn't say.
+    static func pausedSince(log: URL = defaultLog, tailBytes: Int = 1 << 20) -> Date? {
+        guard let handle = try? FileHandle(forReadingFrom: log) else { return nil }
+        defer { try? handle.close() }
+        guard let size = try? handle.seekToEnd() else { return nil }
+        try? handle.seek(toOffset: size > UInt64(tailBytes) ? size - UInt64(tailBytes) : 0)
+        guard let data = try? handle.readToEnd() else { return nil }
+        return pausedSince(in: String(decoding: data, as: UTF8.self))
+    }
+
+    /// The time of the last `[plan-usage]` line if it says the poll paused. Any later line about the
+    /// poll (resumed, or a start that configures it) means it's sampling or about to.
+    static func pausedSince(in text: String) -> Date? {
+        guard let line = text.split(separator: "\n").last(where: {
+            $0.contains("[plan-usage] background poll") || $0.contains("[plan-usage] config:")
+        }), line.contains("background poll paused") else { return nil }
+        return formatter.date(from: String(line.prefix(19)))
+    }
+
+    private static let formatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss" // local time
+        return formatter
+    }()
+}
