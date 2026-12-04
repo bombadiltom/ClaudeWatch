@@ -125,6 +125,23 @@ extension Totals {
         if planValue > 0 { return "≈ " + Format.money(planValue) }
         return ""
     }
+
+    /// What caching saved on the figure `headline` shows: AWS cost if there is any, plan value otherwise.
+    var headlineCacheSavings: Double { cloudCost > 0 ? cloudCacheSavings : planCacheSavings }
+
+    /// "saved $87", the line under a row's cost; nil when it rounds to nothing.
+    var cacheSavingsText: String? {
+        let saved = headlineCacheSavings
+        guard abs(saved) >= 0.01 else { return nil }
+        return saved > 0 ? "saved \(Format.money(saved))" : "cache cost \(Format.money(-saved)) extra"
+    }
+
+    /// "97% cached: $12.40 of the cost, saved $87 against uncached prompts."
+    var cacheHelp: String? {
+        guard let hitRate = cacheHitRate, cacheSavingsText != nil else { return nil }
+        let cost = cloudCost > 0 ? cloudCacheCost : planCacheCost
+        return "Prompt caching: \(Int((hitRate * 100).rounded()))% of prompt tokens came from the cache. Cache reads and writes cost \(Format.money(cost)); sending the same prompts uncached would have cost \(Format.money(headlineCacheSavings)) more."
+    }
 }
 
 // MARK: - Pieces
@@ -470,8 +487,10 @@ private struct DisclosureRow: View {
                             Text(row.totals.headline)
                                 .monospacedDigit()
                                 .foregroundStyle(row.totals.requests == 0 ? .secondary : .primary)
-                            Text(row.totals.headlineDetail).font(.caption2).foregroundStyle(.secondary)
+                            Text(rowDetail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                         }
+                        .fixedSize()
+                        .help(row.totals.cacheHelp ?? "")
                     }
                     .contentShape(Rectangle())
                 }
@@ -524,6 +543,11 @@ private struct DisclosureRow: View {
                 }
             }
         }
+    }
+
+    /// "AWS · saved $87" under the row's cost.
+    private var rowDetail: String {
+        [row.totals.headlineDetail, row.totals.cacheSavingsText].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private var detail: String? {
