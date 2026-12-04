@@ -60,7 +60,7 @@ enum SessionLauncher {
         let quote = StatusLineSetup.shellQuoted
         var lines = ["#!\(shell) -il", "# Started by ClaudeWatch: \(pin.label.isEmpty ? "pinned session" : pin.label)"]
         if let folder = pin.folder?.trimmingCharacters(in: .whitespaces), !folder.isEmpty {
-            lines.append("cd -- \(quote(folder)) || exit 1")
+            lines.append("cd -- \(quote((folder as NSString).expandingTildeInPath)) || exit 1")
         }
         for line in (pin.environment ?? "").split(whereSeparator: \.isNewline) {
             let line = line.trimmingCharacters(in: .whitespaces)

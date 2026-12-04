@@ -28,6 +28,16 @@ final class SnapshotTests: XCTestCase {
         }
         try render(SettingsView(store: store, done: {}).padding(14).frame(width: 380), to: dir.appendingPathComponent("settings.png"))
 
+        // A pin's editor window, with an example pin.
+        let pins = UsageStore(defaults: try XCTUnwrap(UserDefaults(suiteName: "ClaudeWatchTests.\(UUID().uuidString)")))
+        let pin = PinnedSession(
+            label: "acme-main", sessionID: "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed", folder: "/Users/me/Projects/acme",
+            model: "eu.anthropic.claude-opus-5-5",
+            environment: "CLAUDE_CODE_USE_BEDROCK=1\nAWS_REGION=eu-west-1\nAWS_BEARER_TOKEN_BEDROCK=\"$(security find-generic-password -a \"$USER\" -s acme-key -w)\""
+        )
+        pins.pinned = [pin]
+        try render(PinEditorView(store: pins, id: pin.id).frame(width: 600, height: 480), to: dir.appendingPathComponent("pin-editor.png"))
+
         // Live plan limits before setting up, next to a status line of your own (in a temporary folder).
         let claude = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: claude, withIntermediateDirectories: true)

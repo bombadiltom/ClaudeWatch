@@ -41,6 +41,11 @@ final class SessionLauncherTests: XCTestCase {
         XCTAssertTrue(script.contains(#"exec claude --session-id "$id""# + "\n"))
     }
 
+    func testFolderInHomeIsExpanded() {
+        let script = SessionLauncher.script(for: PinnedSession(label: "", sessionID: "abc", folder: "~/Projects/acme"))
+        XCTAssertTrue(script.contains("cd -- '\(NSHomeDirectory())/Projects/acme' || exit 1"))
+    }
+
     /// Runs the script without the user's shell setup, with a stand-in `claude` that prints its
     /// arguments, in a temporary home.
     func testScriptCreatesTheSessionThenResumesIt() throws {

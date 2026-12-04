@@ -4,8 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @Bindable var store: UsageStore
     let done: () -> Void
-    /// Pins showing their folder, model and environment fields.
-    @State private var editing: Set<PinnedSession.ID> = []
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -21,58 +20,40 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                // Bindings by id, not by index: removing a pin must not leave a field reading a stale index.
                 ForEach(store.pinned) { pin in
-                    VStack(alignment: .leading, spacing: 4) {
-                        let isEditing = editing.contains(pin.id)
-                        HStack(spacing: 6) {
-                            Button {
-                                if isEditing { editing.remove(pin.id) } else { editing.insert(pin.id) }
-                            } label: {
-                                Image(systemName: "chevron.right")
-                                    .font(.caption2.weight(.semibold))
-                                    .rotationEffect(.degrees(isEditing ? 90 : 0))
-                                    .frame(width: 10)
-                            }
-                            .buttonStyle(.borderless)
-                            .help(isEditing ? "Hide folder, model and environment" : "Folder, model and environment")
-                            TextField("Label", text: binding(pin.id, \.label)).frame(width: 110)
-                            TextField("Session id", text: binding(pin.id, \.sessionID)).font(.caption.monospaced())
-                            Button {
-                                store.unpin(pin.id)
-                            } label: {
-                                Image(systemName: "minus.circle")
-                            }
-                            .buttonStyle(.borderless)
-                            .help("Remove")
-                        }
-                        if isEditing {
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 6) {
-                                    TextField("Folder", text: binding(pin.id, \.folder))
-                                    Button("Choose…") { chooseFolder(for: pin.id) }.controlSize(.small)
-                                }
-                                TextField("Model, e.g. eu.anthropic.claude-opus-5-5 (optional)", text: binding(pin.id, \.model))
-                                TextField("Environment: one NAME=value per line (optional)", text: binding(pin.id, \.environment), axis: .vertical)
-                                    .lineLimit(1...6)
-                                    .font(.caption.monospaced())
-                            }
-                            .padding(.leading, 16)
-                        } else if let summary = Self.summary(pin) {
-                            Text(summary)
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(pin.label.isEmpty ? "Untitled" : pin.label)
+                                .foregroundStyle(pin.label.isEmpty ? .secondary : .primary)
+                            Text(Self.summary(pin) ?? (pin.sessionID.isEmpty ? "No session id" : pin.sessionID))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
-                                .truncationMode(.middle)
-                                .padding(.leading, 16)
                         }
+                        Spacer(minLength: 4)
+                        Button {
+                            edit(pin.id)
+                        } label: {
+                            Image(systemName: "pencil")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Edit label, session id, folder, model and environment")
+                        Button {
+                            store.unpin(pin.id)
+                        } label: {
+                            Image(systemName: "minus.circle")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Remove")
                     }
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) { edit(pin.id) }
                 }
                 HStack {
                     Button("Add") {
                         let pin = PinnedSession.new()
                         store.pinned.append(pin)
-                        editing.insert(pin.id)
+                        edit(pin.id)
                     }
                     .controlSize(.small)
                     Spacer()
@@ -83,10 +64,6 @@ struct SettingsView: View {
                     }
                     .fixedSize()
                 }
-                Text("The environment is saved as plain text in ClaudeWatch's settings. Read secrets with a command instead, like `AWS_BEARER_TOKEN_BEDROCK=$(security find-generic-password -s <name> -w)`: the terminal runs it when the session starts.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Divider()
@@ -190,40 +167,10 @@ struct SettingsView: View {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    /// An optional field as text: empty is nil.
-    private func binding(_ id: PinnedSession.ID, _ field: WritableKeyPath<PinnedSession, String?>) -> Binding<String> {
-        Binding(
-            get: { store.pinned.first { $0.id == id }?[keyPath: field] ?? "" },
-            set: { value in
-                guard let index = store.pinned.firstIndex(where: { $0.id == id }) else { return }
-                store.pinned[index][keyPath: field] = value.isEmpty ? nil : value
-            }
-        )
-    }
-
-    private func chooseFolder(for id: PinnedSession.ID) {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.prompt = "Choose"
-        if let current = store.pinned.first(where: { $0.id == id })?.folder {
-            panel.directoryURL = URL(fileURLWithPath: current, isDirectory: true)
-        }
+    /// Opens the pin's editor window. The app has no Dock icon, so it has to come forward first.
+    private func edit(_ id: PinnedSession.ID) {
         NSApp.activate()
-        guard panel.runModal() == .OK, let url = panel.url,
-              let index = store.pinned.firstIndex(where: { $0.id == id })
-        else { return }
-        store.pinned[index].folder = url.path
-    }
-
-    private func binding(_ id: PinnedSession.ID, _ field: WritableKeyPath<PinnedSession, String>) -> Binding<String> {
-        Binding(
-            get: { store.pinned.first { $0.id == id }?[keyPath: field] ?? "" },
-            set: { value in
-                guard let index = store.pinned.firstIndex(where: { $0.id == id }) else { return }
-                store.pinned[index][keyPath: field] = value
-            }
-        )
+        openWindow(id: PinEditorView.windowID, value: id)
     }
 }
 

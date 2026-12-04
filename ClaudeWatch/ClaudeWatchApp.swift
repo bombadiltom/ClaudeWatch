@@ -12,6 +12,8 @@ struct ClaudeWatchApp: App {
             StatusLineSetup().updateScriptIfSetUp()
             Task.detached(priority: .utility) { PluginSetup().updateIfSetUp() } // runs `claude`
         }
+        // Don't reopen pin editors left open at the last quit.
+        UserDefaults.standard.register(defaults: ["NSQuitAlwaysKeepsWindows": false])
         _store = State(initialValue: UsageStore())
     }
 
@@ -22,6 +24,12 @@ struct ClaudeWatchApp: App {
             MenuBarLabel(store: store)
         }
         .menuBarExtraStyle(.window)
+
+        WindowGroup("Pinned Session", id: PinEditorView.windowID, for: PinnedSession.ID.self) { $id in
+            if let id { PinEditorView(store: store, id: id) }
+        }
+        .defaultSize(width: 600, height: 480)
+        .windowResizability(.contentMinSize)
     }
 }
 
