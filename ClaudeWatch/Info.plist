@@ -24,6 +24,8 @@
 	<string>public.app-category.developer-tools</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>ClaudeWatch starts your pinned Claude Code sessions in iTerm.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string></string>
 </dict>

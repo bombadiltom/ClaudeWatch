@@ -4,6 +4,8 @@ import SwiftUI
 struct SettingsView: View {
     @Bindable var store: UsageStore
     let done: () -> Void
+    /// Pins showing their folder, model and environment fields.
+    @State private var editing: Set<PinnedSession.ID> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -15,28 +17,76 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Pinned sessions").font(.subheadline.weight(.semibold))
-                Text("Right-click a session in the menu to pin it. A session counts toward a pin if its id matches, or if its name (`claude -n <name>`) equals the label.")
+                Text("Right-click a session in the menu to pin it, or add one with a new session id. A session counts toward a pin if its id matches, or if its name (`claude -n <name>`) equals the label. The ▶ button in the menu starts the session in \(store.terminalApp.title), in its folder, and resumes it once Claude Code has saved it.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 // Bindings by id, not by index: removing a pin must not leave a field reading a stale index.
                 ForEach(store.pinned) { pin in
-                    HStack(spacing: 6) {
-                        TextField("Label", text: binding(pin.id, \.label)).frame(width: 110)
-                        TextField("Session id", text: binding(pin.id, \.sessionID)).font(.caption.monospaced())
-                        Button {
-                            store.unpin(pin.id)
-                        } label: {
-                            Image(systemName: "minus.circle")
+                    VStack(alignment: .leading, spacing: 4) {
+                        let isEditing = editing.contains(pin.id)
+                        HStack(spacing: 6) {
+                            Button {
+                                if isEditing { editing.remove(pin.id) } else { editing.insert(pin.id) }
+                            } label: {
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2.weight(.semibold))
+                                    .rotationEffect(.degrees(isEditing ? 90 : 0))
+                                    .frame(width: 10)
+                            }
+                            .buttonStyle(.borderless)
+                            .help(isEditing ? "Hide folder, model and environment" : "Folder, model and environment")
+                            TextField("Label", text: binding(pin.id, \.label)).frame(width: 110)
+                            TextField("Session id", text: binding(pin.id, \.sessionID)).font(.caption.monospaced())
+                            Button {
+                                store.unpin(pin.id)
+                            } label: {
+                                Image(systemName: "minus.circle")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Remove")
                         }
-                        .buttonStyle(.borderless)
-                        .help("Remove")
+                        if isEditing {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 6) {
+                                    TextField("Folder", text: binding(pin.id, \.folder))
+                                    Button("Choose…") { chooseFolder(for: pin.id) }.controlSize(.small)
+                                }
+                                TextField("Model, e.g. eu.anthropic.claude-opus-5-5 (optional)", text: binding(pin.id, \.model))
+                                TextField("Environment: one NAME=value per line (optional)", text: binding(pin.id, \.environment), axis: .vertical)
+                                    .lineLimit(1...6)
+                                    .font(.caption.monospaced())
+                            }
+                            .padding(.leading, 16)
+                        } else if let summary = Self.summary(pin) {
+                            Text(summary)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .padding(.leading, 16)
+                        }
                     }
                 }
-                Button("Add") {
-                    store.pinned.append(PinnedSession(label: "", sessionID: ""))
+                HStack {
+                    Button("Add") {
+                        let pin = PinnedSession.new()
+                        store.pinned.append(pin)
+                        editing.insert(pin.id)
+                    }
+                    .controlSize(.small)
+                    Spacer()
+                    Picker("Start in", selection: $store.terminalApp) {
+                        ForEach(TerminalApp.allCases.filter { $0.isInstalled || $0 == store.terminalApp }) {
+                            Text($0.title).tag($0)
+                        }
+                    }
+                    .fixedSize()
                 }
-                .controlSize(.small)
+                Text("The environment is saved as plain text in ClaudeWatch's settings. Read secrets with a command instead, like `AWS_BEARER_TOKEN_BEDROCK=$(security find-generic-password -s <name> -w)`: the terminal runs it when the session starts.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Divider()
@@ -127,6 +177,43 @@ struct SettingsView: View {
         let short = info["CFBundleShortVersionString"] as? String ?? "?"
         let build = info["CFBundleVersion"] as? String ?? "?"
         return "ClaudeWatch \(short) (\(build))"
+    }
+
+    /// "~/Projects/acme · eu.anthropic.claude-opus-5-5 · 3 environment lines" for a collapsed pin.
+    static func summary(_ pin: PinnedSession) -> String? {
+        var parts: [String] = []
+        if let folder = pin.folder, !folder.isEmpty { parts.append(UsageReport.displayPath(folder)) }
+        if let model = pin.model, !model.isEmpty { parts.append(model) }
+        let lines = (pin.environment ?? "").split(whereSeparator: \.isNewline)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
+        if lines > 0 { parts.append(lines == 1 ? "1 environment line" : "\(lines) environment lines") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// An optional field as text: empty is nil.
+    private func binding(_ id: PinnedSession.ID, _ field: WritableKeyPath<PinnedSession, String?>) -> Binding<String> {
+        Binding(
+            get: { store.pinned.first { $0.id == id }?[keyPath: field] ?? "" },
+            set: { value in
+                guard let index = store.pinned.firstIndex(where: { $0.id == id }) else { return }
+                store.pinned[index][keyPath: field] = value.isEmpty ? nil : value
+            }
+        )
+    }
+
+    private func chooseFolder(for id: PinnedSession.ID) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.prompt = "Choose"
+        if let current = store.pinned.first(where: { $0.id == id })?.folder {
+            panel.directoryURL = URL(fileURLWithPath: current, isDirectory: true)
+        }
+        NSApp.activate()
+        guard panel.runModal() == .OK, let url = panel.url,
+              let index = store.pinned.firstIndex(where: { $0.id == id })
+        else { return }
+        store.pinned[index].folder = url.path
     }
 
     private func binding(_ id: PinnedSession.ID, _ field: WritableKeyPath<PinnedSession, String>) -> Binding<String> {

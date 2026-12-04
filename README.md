@@ -7,7 +7,7 @@ A menu bar app for macOS 14+ that shows how much of your Claude plan you've used
 - **Plan limits:** the 5-hour and weekly utilization of your Pro/Max plan and when they reset, live from Claude Code (with ClaudeWatch's [plugin or status line](#live-plan-limits)) or from Claude Desktop's Settings › Usage.
 - **Menu bar:** your 5-hour and weekly plan usage (`5h 85% · 7d 12%`) and today's AWS cost, or either one.
 - **Tokens and cost:** plan usage in tokens (with its value at API prices), Bedrock usage in dollars.
-- **Pinned sessions:** right-click a session to pin it. Pinned sessions get their own rows, with a green dot while they run and a per-model breakdown.
+- **Pinned sessions:** right-click a session to pin it. Pinned sessions get their own rows, with a green dot while they run and a per-model breakdown, and start in Terminal or iTerm with one click, in their folder.
 - **Claude Desktop:** totals for the Desktop app's Code sessions, drilling down to projects and then sessions, with the titles Desktop shows.
 - **Other sessions:** everything else, by project and session.
 - **Periods:** today, the last 7 days, this month, or everything.
@@ -61,7 +61,9 @@ and set it as the status line in `~/.claude/settings.json`:
 
 Each terminal session then shows its folder and the limits, like `~/Projects/acme · 5h 12% · 7d 61%`. The script uses only `/usr/bin/plutil`.
 
-**Pinned sessions:** right-click a session in the menu and choose **Pin Session**, or add one in Settings. A session belongs to a pin if its id matches, or if its name (`claude -n <name>`) equals the pin's label, so a pin by name also catches every new session you start with that name.
+**Pinned sessions:** right-click a session in the menu and choose **Pin Session**, or click **Add** in Settings, which gives the pin a new session id. A session belongs to a pin if its id matches, or if its name (`claude -n <name>`) equals the pin's label, so a pin by name also catches every new session you start with that name.
+
+Give a pin a folder, and optionally a model and environment lines (`NAME=value`, exported), and the ▶ button on its row starts it in Terminal or iTerm (choose in Settings): in that folder, with `claude --resume <id>` once Claude Code has saved the session, and `claude --session-id <id> -n <label>` before. It runs in your login shell, so your shell setup applies. ClaudeWatch saves the environment as plain text, so read secrets with a command, like `AWS_BEARER_TOKEN_BEDROCK=$(security find-generic-password -s <name> -w)`, which the terminal runs. iTerm takes the command through AppleScript, so macOS asks once to let ClaudeWatch control it.
 
 ### Caveats
 

@@ -68,6 +68,11 @@ final class UsageStore {
         didSet { defaults.set(menuBarDisplay.rawValue, forKey: Keys.display) }
     }
 
+    /// Where pinned sessions start (see `SessionLauncher`).
+    var terminalApp: TerminalApp {
+        didSet { defaults.set(terminalApp.rawValue, forKey: Keys.terminal) }
+    }
+
     /// Notify once a day when today's AWS cost passes this many dollars. 0 turns it off.
     var dailyBudget: Double {
         didSet {
@@ -116,6 +121,7 @@ final class UsageStore {
         period = Period(rawValue: defaults.string(forKey: Keys.period) ?? "") ?? .today
         cloudSurchargePercent = defaults.double(forKey: Keys.surcharge)
         menuBarDisplay = MenuBarDisplay(rawValue: defaults.string(forKey: Keys.display) ?? "") ?? .planAndCloud
+        terminalApp = TerminalApp(rawValue: defaults.string(forKey: Keys.terminal) ?? "") ?? .terminal
         dailyBudget = defaults.double(forKey: Keys.budget)
         planAlertPercent = defaults.object(forKey: Keys.planAlert) as? Double ?? 80
         weeklyAlertPercent = defaults.object(forKey: Keys.weeklyAlert) as? Double ?? 80
@@ -229,6 +235,20 @@ final class UsageStore {
         pinned.removeAll { $0.id == id }
     }
 
+    /// Starts the pinned session in the chosen terminal, or says why it can't.
+    func start(_ id: PinnedSession.ID) {
+        guard let pin = pinned.first(where: { $0.id == id }) else { return }
+        do {
+            try SessionLauncher.launch(pin, in: terminalApp)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "ClaudeWatch couldn't start “\(pin.label.isEmpty ? "the session" : pin.label)”"
+            alert.informativeText = error.localizedDescription
+            NSApp.activate()
+            alert.runModal()
+        }
+    }
+
     func setLaunchAtLogin(_ enabled: Bool) {
         do {
             if enabled {
@@ -326,6 +346,7 @@ final class UsageStore {
         static let pinned = "pinnedSessions"
         static let surcharge = "cloudSurchargePercent"
         static let display = "menuBarDisplay"
+        static let terminal = "terminalApp"
         static let budget = "dailyBudget"
         static let budgetAlertDay = "budgetAlertDay"
         static let period = "period"

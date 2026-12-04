@@ -52,7 +52,7 @@ struct MenuContentView: View {
                             MenuSection(title: "Pinned sessions") {
                                 ForEach(store.report.pinned) { row in
                                     DisclosureRow(row: row, level: 0, expanded: $expanded, showModels: true,
-                                                  sessionAction: unpinAction)
+                                                  sessionAction: unpinAction, startAction: startAction)
                                 }
                             }
                         }
@@ -90,6 +90,12 @@ struct MenuContentView: View {
 
     private var pinAction: SessionAction {
         SessionAction(title: "Pin Session") { row in store.pin(sessionID: row.id, label: row.title) }
+    }
+
+    private var startAction: SessionAction {
+        SessionAction(title: "Start in \(store.terminalApp.title)") { row in
+            if let id = UUID(uuidString: row.id) { store.start(id) }
+        }
     }
 
     private var unpinAction: SessionAction {
@@ -398,50 +404,65 @@ private struct DisclosureRow: View {
     @Binding var expanded: Set<String>
     let showModels: Bool
     var sessionAction: SessionAction?
+    /// Starts a pinned session in the terminal, from a button on the row and its context menu.
+    var startAction: SessionAction?
 
     private var canExpand: Bool { !row.children.isEmpty || (showModels && !row.models.isEmpty) }
     private var isExpanded: Bool { expanded.contains(row.id) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Button {
-                guard canExpand else { return }
-                if isExpanded { expanded.remove(row.id) } else { expanded.insert(row.id) }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                        .opacity(canExpand ? 0.6 : 0)
-                        .frame(width: 10)
-                    if let live = row.live {
-                        Circle()
-                            .fill(live.status == "busy" ? Color.green : Color.green.opacity(0.45))
-                            .frame(width: 7, height: 7)
-                            .help("Running (\(live.status ?? "live"), pid \(live.pid))")
-                    }
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(row.title).lineLimit(1).truncationMode(.middle)
-                        if let detail {
-                            Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            HStack(spacing: 4) {
+                Button {
+                    guard canExpand else { return }
+                    if isExpanded { expanded.remove(row.id) } else { expanded.insert(row.id) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                            .opacity(canExpand ? 0.6 : 0)
+                            .frame(width: 10)
+                        if let live = row.live {
+                            Circle()
+                                .fill(live.status == "busy" ? Color.green : Color.green.opacity(0.45))
+                                .frame(width: 7, height: 7)
+                                .help("Running (\(live.status ?? "live"), pid \(live.pid))")
+                        }
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(row.title).lineLimit(1).truncationMode(.middle)
+                            if let detail {
+                                Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 8)
+                        VStack(alignment: .trailing, spacing: 0) {
+                            Text(row.totals.headline)
+                                .monospacedDigit()
+                                .foregroundStyle(row.totals.requests == 0 ? .secondary : .primary)
+                            Text(row.totals.headlineDetail).font(.caption2).foregroundStyle(.secondary)
                         }
                     }
-                    Spacer(minLength: 8)
-                    VStack(alignment: .trailing, spacing: 0) {
-                        Text(row.totals.headline)
-                            .monospacedDigit()
-                            .foregroundStyle(row.totals.requests == 0 ? .secondary : .primary)
-                        Text(row.totals.headlineDetail).font(.caption2).foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, CGFloat(level) * 14)
+                .help(row.subtitle ?? "")
+                .contextMenu {
+                    if let startAction {
+                        Button(startAction.title) { startAction.run(row) }
+                    }
+                    if let sessionAction, row.children.isEmpty {
+                        Button(sessionAction.title) { sessionAction.run(row) }
                     }
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.leading, CGFloat(level) * 14)
-            .help(row.subtitle ?? "")
-            .contextMenu {
-                if let sessionAction, row.children.isEmpty {
-                    Button(sessionAction.title) { sessionAction.run(row) }
+                // Beside the row's button, not inside it: a button in a button gets no clicks.
+                if let startAction {
+                    Button { startAction.run(row) } label: {
+                        Image(systemName: "play.circle").font(.body)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(startAction.title)
                 }
             }
 
@@ -477,7 +498,7 @@ private struct DisclosureRow: View {
 
     private var detail: String? {
         var parts: [String] = []
-        if let subtitle = row.subtitle, level == 0, row.children.isEmpty == false || row.live != nil {
+        if let subtitle = row.subtitle, level == 0, row.children.isEmpty == false || row.live != nil || startAction != nil {
             parts.append(subtitle)
         }
         if let last = row.totals.lastActivity {

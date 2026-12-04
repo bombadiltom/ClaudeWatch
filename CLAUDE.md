@@ -56,6 +56,11 @@ the features and the data sources. This file covers what you need to change the 
   (never by editing Claude Code's plugin files), only on a click. It updates the installed copy at launch
   when the bundled version differs, so **bump `version` in its `plugin.json` with every change**, or
   Claude Code keeps the cached copy. `testWithRealClaudeCode` is opt-in because it changes `~/.claude`.
+- **Starting pinned sessions:** `SessionLauncher` writes a `.command` script to the cache folder's `launch/`
+  and hands it to Terminal (`NSWorkspace.open`, no permission needed) or iTerm (AppleScript, which needs the
+  `com.apple.security.automation.apple-events` entitlement and `NSAppleEventsUsageDescription`). The script
+  runs the pin's environment lines in the user's login shell; ClaudeWatch never runs or reads them itself.
+  New `PinnedSession` fields must be optional, for the same reason as `FileState`'s.
 - **Deleted transcripts:** Claude Code deletes transcripts after `cleanupPeriodDays`. The scanner keeps entries
   of files that disappeared, so totals don't shrink.
 - **Scanner cache:** the scanner reads incrementally (byte offset and inode per file) and caches its state in

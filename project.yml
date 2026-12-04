@@ -27,6 +27,7 @@ targets:
         CODE_SIGN_IDENTITY: "-"
         CODE_SIGN_STYLE: Manual
         ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_ENTITLEMENTS: ClaudeWatch/ClaudeWatch.entitlements
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
@@ -38,6 +39,7 @@ targets:
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.developer-tools
         NSHumanReadableCopyright: ""
+        NSAppleEventsUsageDescription: ClaudeWatch starts your pinned Claude Code sessions in iTerm.
   ClaudeWatchTests:
     type: bundle.unit-test
     platform: macOS

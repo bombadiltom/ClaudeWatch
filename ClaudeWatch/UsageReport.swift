@@ -147,7 +147,8 @@ struct UsageReport: Sendable, Equatable {
         // Live status for pinned rows: any running process whose session matches the pin.
         for (index, pin) in pinned.enumerated() {
             pinnedRows[index].live = live.first { pin.matches(sessionID: $0.sessionID, title: $0.name ?? titles[$0.sessionID]) }
-            pinnedRows[index].subtitle = pinnedRows[index].live.flatMap { $0.cwd.map(displayPath) }
+            pinnedRows[index].subtitle = (pinnedRows[index].live?.cwd ?? pin.folder.flatMap { $0.isEmpty ? nil : $0 })
+                .map(displayPath)
         }
         report.pinned = pinnedRows
         report.desktop.children = projectRows(desktopProjects, live: liveByID, prefix: "desktop")
