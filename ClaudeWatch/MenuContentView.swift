@@ -163,15 +163,28 @@ private struct SummaryView: View {
     let totals: Totals
 
     var body: some View {
-        HStack(spacing: 18) {
-            Metric(title: "AWS", value: Format.money(totals.cloudCost),
-                   help: "Billed by AWS (Bedrock) at list price, \(Format.tokens(totals.cloudTokens)) tokens.")
-            Metric(title: "Plan tokens", value: Format.tokens(totals.planTokens),
-                   help: "Input, output and cache tokens of Claude Code sessions on your plan.")
-            Metric(title: "Plan value", value: Format.money(totals.planValue),
-                   help: "Plan usage valued at Anthropic API list prices. You don't pay this.")
-            Spacer()
+        // A grid, so the cache figures sit under the figures they belong to.
+        Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 8) {
+            GridRow {
+                Metric(title: "AWS", value: Format.money(totals.cloudCost),
+                       help: "Billed by AWS (Bedrock) at list price, \(Format.tokens(totals.cloudTokens)) tokens.")
+                Metric(title: "Plan tokens", value: Format.tokens(totals.planTokens),
+                       help: "Input, output and cache tokens of Claude Code sessions on your plan.")
+                Metric(title: "Plan value", value: Format.money(totals.planValue),
+                       help: "Plan usage valued at Anthropic API list prices. You don't pay this.")
+            }
+            if let hitRate = totals.cacheHitRate {
+                let help = CacheFigures.help(totals)
+                GridRow {
+                    Metric(title: "Saved by cache", value: totals.cloudCost > 0 ? Format.money(totals.cloudCacheSavings) : "–",
+                           help: help, small: true)
+                    Metric(title: "Cache hits", value: "\(Int((hitRate * 100).rounded()))%", help: help, small: true)
+                    Metric(title: "Saved by cache", value: totals.planValue > 0 ? "≈ " + Format.money(totals.planCacheSavings) : "–",
+                           help: help, small: true)
+                }
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
         .help(totals.sideRequestCost >= 0.01
@@ -180,15 +193,32 @@ private struct SummaryView: View {
     }
 }
 
+/// Prompt caching: how much of the prompt came from the cache, what the cache cost and what it saved
+/// compared with sending every prompt token as input.
+enum CacheFigures {
+    static func help(_ totals: Totals) -> String {
+        var lines = ["\(Format.tokens(totals.cacheReadTokens)) of \(Format.tokens(totals.promptTokens)) prompt tokens were read from the cache."]
+        if totals.cloudCost > 0 {
+            lines.append("AWS: \(Format.money(totals.cloudCacheCost)) of \(Format.money(totals.cloudCost)) went to cache reads and writes. Without the cache, the same prompts would have cost \(Format.money(totals.cloudCacheSavings)) more.")
+        }
+        if totals.planValue > 0 {
+            lines.append("Plan: \(Format.money(totals.planCacheCost)) of the \(Format.money(totals.planValue)) plan value went to cache reads and writes, \(Format.money(totals.planCacheSavings)) less than without the cache.")
+        }
+        lines.append("Savings are net of the cache-write premium (1.25× input for 5 minutes, 2× for an hour).")
+        return lines.joined(separator: "\n")
+    }
+}
+
 private struct Metric: View {
     let title: String
     let value: String
     let help: String
+    var small = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.title3.weight(.semibold)).monospacedDigit()
+            Text(title).font(.caption).foregroundStyle(.secondary).fixedSize()
+            Text(value).fixedSize().font(small ? .callout.weight(.medium) : .title3.weight(.semibold)).monospacedDigit()
         }
         .help(help)
     }

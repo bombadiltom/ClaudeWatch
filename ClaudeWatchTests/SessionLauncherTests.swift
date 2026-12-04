@@ -91,6 +91,19 @@ final class SessionLauncherTests: XCTestCase {
         XCTAssertNotEqual(PinnedSession.new().sessionID, id)
     }
 
+    @MainActor
+    func testDuplicateKeepsSettingsWithANewSessionID() throws {
+        let store = UsageStore(defaults: try XCTUnwrap(UserDefaults(suiteName: "ClaudeWatchTests.\(UUID().uuidString)")))
+        store.pinned = [pin, PinnedSession(label: "globex", sessionID: "abc")]
+        let copyID = try XCTUnwrap(store.duplicate(pin.id))
+
+        XCTAssertEqual(store.pinned.map(\.label), ["acme-main", "acme-main copy", "globex"])
+        let copy = store.pinned[1]
+        XCTAssertEqual(copy.id, copyID)
+        XCTAssertNotEqual(copy.sessionID.lowercased(), pin.sessionID.lowercased())
+        XCTAssertEqual([copy.folder, copy.model, copy.environment], [pin.folder, pin.model, pin.environment])
+    }
+
     func testPinsSavedBeforeFoldersStillLoad() throws {
         let old = #"[{"id":"9F1C6A2E-3B4D-4E5F-8A6B-7C8D9E0F1A2B","label":"acme","sessionID":"abc"}]"#
         let pins = try JSONDecoder().decode([PinnedSession].self, from: Data(old.utf8))

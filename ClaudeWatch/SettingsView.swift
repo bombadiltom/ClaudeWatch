@@ -39,6 +39,13 @@ struct SettingsView: View {
                         .buttonStyle(.borderless)
                         .help("Edit label, session id, folder, model and environment")
                         Button {
+                            if let copy = store.duplicate(pin.id) { edit(copy) }
+                        } label: {
+                            Image(systemName: "plus.square.on.square")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Duplicate: a new session with the same folder, model and environment")
+                        Button {
                             store.unpin(pin.id)
                         } label: {
                             Image(systemName: "minus.circle")

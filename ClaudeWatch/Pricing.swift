@@ -55,10 +55,7 @@ enum Pricing {
 
     /// Cost in USD at Anthropic list prices, or nil if the model isn't in the table.
     static func cost(of entry: UsageEntry) -> Double? {
-        guard var price = price(for: entry.model) else { return nil }
-        if normalize(entry.model) == "claude-haiku-5-5", entry.promptTokens > 100_000 {
-            price = haiku55LongPrompt
-        }
+        guard let price = price(of: entry) else { return nil }
         let perMillion = Double(entry.input) * price.input
             + Double(entry.output) * price.output
             + Double(entry.cacheRead) * price.cacheRead
@@ -66,5 +63,24 @@ enum Pricing {
             + Double(entry.cacheWrite1h) * price.cacheWrite1h
         // Fast mode bills every token at twice the standard rate.
         return perMillion / 1_000_000 * (entry.fast ? 2 : 1)
+    }
+
+    /// What the request's prompt caching cost, and what it saved: the cached prompt tokens would
+    /// otherwise have been input tokens. Savings are net of the cache-write premium, so they can be
+    /// negative when written caches aren't read again. Nil if the model isn't in the table.
+    static func cache(of entry: UsageEntry) -> (cost: Double, savings: Double)? {
+        guard let price = price(of: entry) else { return nil }
+        let read = Double(entry.cacheRead), write5m = Double(entry.cacheWrite5m), write1h = Double(entry.cacheWrite1h)
+        let cost = read * price.cacheRead + write5m * price.cacheWrite5m + write1h * price.cacheWrite1h
+        let uncached = (read + write5m + write1h) * price.input
+        let factor = (entry.fast ? 2 : 1) / 1_000_000.0
+        return (cost * factor, (uncached - cost) * factor)
+    }
+
+    /// The model's prices for this request, with the long-prompt tier where there is one.
+    private static func price(of entry: UsageEntry) -> ModelPrice? {
+        guard let price = price(for: entry.model) else { return nil }
+        if normalize(entry.model) == "claude-haiku-5-5", entry.promptTokens > 100_000 { return haiku55LongPrompt }
+        return price
     }
 }

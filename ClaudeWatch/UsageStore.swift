@@ -231,6 +231,19 @@ final class UsageStore {
         pinned.append(PinnedSession(label: label, sessionID: sessionID))
     }
 
+    /// A copy of the pin with a fresh session id, right after it: same folder, model and environment.
+    @discardableResult
+    func duplicate(_ id: PinnedSession.ID) -> PinnedSession.ID? {
+        guard let index = pinned.firstIndex(where: { $0.id == id }) else { return nil }
+        let original = pinned[index]
+        var copy = PinnedSession.new(label: original.label.isEmpty ? "" : "\(original.label) copy")
+        copy.folder = original.folder
+        copy.model = original.model
+        copy.environment = original.environment
+        pinned.insert(copy, at: index + 1)
+        return copy.id
+    }
+
     func unpin(_ id: PinnedSession.ID) {
         pinned.removeAll { $0.id == id }
     }

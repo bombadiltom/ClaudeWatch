@@ -22,6 +22,7 @@ Claude Code writes every session to `~/.claude/projects/<folder>/<session-id>.js
 3. **Prices each request** at Anthropic list prices: input, output, cache reads, and 5-minute and 1-hour cache writes, plus fast mode. Claude Code's own cost figure uses the same rates, Bedrock sessions included.
 4. **Adds side requests.** The auto-mode classifier, summaries and titles are billed but don't appear in the transcript as messages. Claude Code keeps a running total per run (`cost-state` records), and ClaudeWatch scales each run's messages up to that total. In short sessions that can be a third of the cost.
 5. **Splits by backend** using the message id: `msg_bdrk_…` is Bedrock and counts as **AWS cost**. Anthropic messages count as **plan tokens**, shown with their **plan value**: what that usage would cost at API prices, not something you pay.
+6. **Shows what caching saved.** Under the totals: the share of prompt tokens read from the cache, and the savings compared with sending the same prompts uncached, net of the cache-write premium. Hover for the part of the cost that went to cache reads and writes.
 
 **Plan limits** come from two places, whichever is newer. Neither needs a login or network requests:
 

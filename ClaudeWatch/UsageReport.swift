@@ -40,9 +40,19 @@ struct Totals: Sendable, Equatable {
     var unpricedRequests: Int = 0
     /// Part of the cost from side requests that aren't in the transcript (see `SideRequests`).
     var sideRequestCost: Double = 0
+    /// Prompt tokens (input and cache), and the part read from the cache.
+    var promptTokens: Int = 0
+    var cacheReadTokens: Int = 0
+    /// Part of the cost for cache reads and writes, and what caching saved (see `Pricing.cache`).
+    var cloudCacheCost: Double = 0
+    var planCacheCost: Double = 0
+    var cloudCacheSavings: Double = 0
+    var planCacheSavings: Double = 0
 
     var cost: Double { cloudCost + planValue }
     var cloudTokens: Int { tokens - planTokens }
+    /// Share of prompt tokens read from the cache, 0–1.
+    var cacheHitRate: Double? { promptTokens > 0 ? Double(cacheReadTokens) / Double(promptTokens) : nil }
 
     /// - Parameter factor: side-request factor for this message (1 when there is none).
     mutating func add(_ entry: UsageEntry, factor: Double = 1, cloudSurcharge: Double) {
@@ -56,6 +66,17 @@ struct Totals: Sendable, Equatable {
             planValue += cost
         }
         sideRequestCost += (base ?? 0) * (factor - 1) * markup
+        promptTokens += entry.promptTokens
+        cacheReadTokens += entry.cacheRead
+        if let cache = Pricing.cache(of: entry) {
+            if entry.backend.isCloudBilled {
+                cloudCacheCost += cache.cost * factor * markup
+                cloudCacheSavings += cache.savings * factor * markup
+            } else {
+                planCacheCost += cache.cost * factor
+                planCacheSavings += cache.savings * factor
+            }
+        }
         tokens += entry.totalTokens
         if !entry.backend.isCloudBilled { planTokens += entry.totalTokens }
         requests += 1
@@ -70,6 +91,12 @@ struct Totals: Sendable, Equatable {
         requests += other.requests
         unpricedRequests += other.unpricedRequests
         sideRequestCost += other.sideRequestCost
+        promptTokens += other.promptTokens
+        cacheReadTokens += other.cacheReadTokens
+        cloudCacheCost += other.cloudCacheCost
+        planCacheCost += other.planCacheCost
+        cloudCacheSavings += other.cloudCacheSavings
+        planCacheSavings += other.planCacheSavings
         if let last = other.lastActivity, lastActivity.map({ last > $0 }) ?? true { lastActivity = last }
     }
 }

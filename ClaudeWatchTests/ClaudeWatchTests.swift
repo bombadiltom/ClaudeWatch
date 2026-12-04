@@ -26,6 +26,20 @@ final class PricingTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(Pricing.cost(of: entry)), 3.9360296, accuracy: 0.000001)
     }
 
+    /// Opus 5.5: input $4, cache read $0.20, 5-minute write $5 per million tokens.
+    func testCacheCostAndSavings() throws {
+        let entry = UsageEntry.fixture(model: "claude-opus-5-5", input: 1_000_000, cacheRead: 10_000_000, cacheWrite5m: 1_000_000)
+        let cache = try XCTUnwrap(Pricing.cache(of: entry))
+        XCTAssertEqual(cache.cost, 2 + 5, accuracy: 0.0001)
+        XCTAssertEqual(cache.savings, 11 * 4 - 7, accuracy: 0.0001) // $44 uncached, $7 with the cache
+
+        var totals = Totals()
+        totals.add(entry, cloudSurcharge: 0.1)
+        XCTAssertEqual(try XCTUnwrap(totals.cacheHitRate), 10.0 / 12, accuracy: 0.0001)
+        XCTAssertEqual(totals.planCacheSavings, 37, accuracy: 0.0001, "plan requests get no surcharge")
+        XCTAssertEqual(totals.cloudCacheSavings, 0)
+    }
+
     func testOneHourCacheWritesCostTwiceInput() throws {
         let entry = UsageEntry.fixture(model: "claude-opus-5-5", cacheWrite1h: 1_000_000)
         XCTAssertEqual(try XCTUnwrap(Pricing.cost(of: entry)), 8, accuracy: 0.0001)
