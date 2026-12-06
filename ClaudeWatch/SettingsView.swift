@@ -149,8 +149,12 @@ struct SettingsView: View {
             HStack {
                 Text(Self.version).font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Link("GitHub", destination: URL(string: "https://github.com/bombadiltom/ClaudeWatch")!)
-                    .font(.caption)
+                HStack(spacing: 12) {
+                    Link("Buy Me a Coffee", destination: URL(string: "https://buymeacoffee.com/idiotentruppe")!)
+                    Link("PayPal", destination: URL(string: "https://paypal.me/idiotentruppe")!)
+                    Link("GitHub", destination: URL(string: "https://github.com/bombadiltom/ClaudeWatch")!)
+                }
+                .font(.caption)
             }
         }
     }
