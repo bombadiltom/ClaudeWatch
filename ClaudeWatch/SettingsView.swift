@@ -75,6 +75,10 @@ struct SettingsView: View {
 
             Divider()
 
+            DesktopAccountsView(store: store)
+
+            Divider()
+
             Picker("Menu bar shows", selection: $store.menuBarDisplay) {
                 ForEach(MenuBarDisplay.allCases) { Text($0.title).tag($0) }
             }
@@ -182,6 +186,69 @@ struct SettingsView: View {
     private func edit(_ id: PinnedSession.ID) {
         NSApp.activate()
         openWindow(id: PinEditorView.windowID, value: id)
+    }
+}
+
+/// Other Claude Desktop logins, started from the menu's Desktop accounts section.
+struct DesktopAccountsView: View {
+    @Bindable var store: UsageStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Claude Desktop accounts").font(.subheadline.weight(.semibold))
+            Text("The ▶ buttons under Desktop accounts in the menu start Claude Desktop. Add another account to run a second Desktop next to it, with its own login: it keeps its data in a folder of its own. ClaudeWatch doesn't count their usage or plan limits yet. Desktop doesn't officially support this, so an update could break it.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            row(title: Text("Claude"), folder: "~/Library/Application Support/Claude", account: nil)
+            ForEach(store.desktopAccounts) { account in
+                HStack(spacing: 8) {
+                    row(
+                        title: TextField("Name, e.g. Work", text: name(account.id)),
+                        folder: DesktopLauncher.folderName(for: account.name).map { "~/Library/Application Support/\($0)" } ?? "Needs a name",
+                        account: account
+                    )
+                    Button {
+                        store.desktopAccounts.removeAll { $0.id == account.id }
+                    } label: {
+                        Image(systemName: "minus.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Remove from ClaudeWatch. Its data folder and login stay.")
+                }
+            }
+            Button("Add") { store.desktopAccounts.append(DesktopAccount(name: "")) }
+                .controlSize(.small)
+        }
+    }
+
+    private func row<Title: View>(title: Title, folder: String, account: DesktopAccount?) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                title
+                Text(folder).font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: 4)
+            Button {
+                store.startDesktop(account)
+            } label: {
+                Image(systemName: "play.circle")
+            }
+            .buttonStyle(.borderless)
+            .disabled(account.map { DesktopLauncher.folderName(for: $0.name) == nil } ?? false)
+            .help("Start this Desktop, or bring it forward")
+        }
+    }
+
+    /// By id, not index: removing an account must not leave a field reading a stale index.
+    private func name(_ id: DesktopAccount.ID) -> Binding<String> {
+        Binding(
+            get: { store.desktopAccounts.first { $0.id == id }?.name ?? "" },
+            set: { value in
+                guard let index = store.desktopAccounts.firstIndex(where: { $0.id == id }) else { return }
+                store.desktopAccounts[index].name = value
+            }
+        )
     }
 }
 

@@ -61,6 +61,10 @@ the features and the data sources. This file covers what you need to change the 
   `com.apple.security.automation.apple-events` entitlement and `NSAppleEventsUsageDescription`). The script
   runs the pin's environment lines in the user's login shell; ClaudeWatch never runs or reads them itself.
   New `PinnedSession` fields must be optional, for the same reason as `FileState`'s.
+- **Desktop accounts:** `DesktopLauncher` starts Claude Desktop as a new process, for another account with
+  Chromium's `--user-data-dir` (Desktop ignores its own `CLAUDE_USER_DATA_DIR` in signed builds). Desktop
+  allows one instance per data folder, so starting a running one brings it forward. Nothing reads the other
+  accounts' data yet: their usage and plan limits would need to be shown per account, not mixed into one plan.
 - **Deleted transcripts:** Claude Code deletes transcripts after `cleanupPeriodDays`. The scanner keeps entries
   of files that disappeared, so totals don't shrink.
 - **Scanner cache:** the scanner reads incrementally (byte offset and inode per file) and caches its state in

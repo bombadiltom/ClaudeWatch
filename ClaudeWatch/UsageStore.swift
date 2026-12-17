@@ -73,6 +73,11 @@ final class UsageStore {
         didSet { defaults.set(terminalApp.rawValue, forKey: Keys.terminal) }
     }
 
+    /// Other Claude Desktop logins, each started with a data folder of its own (see `DesktopLauncher`).
+    var desktopAccounts: [DesktopAccount] {
+        didSet { save(desktopAccounts, forKey: Keys.desktopAccounts) }
+    }
+
     /// Notify once a day when today's AWS cost passes this many dollars. 0 turns it off.
     var dailyBudget: Double {
         didSet {
@@ -117,6 +122,12 @@ final class UsageStore {
             pinned = stored
         } else {
             pinned = []
+        }
+        if let data = defaults.data(forKey: Keys.desktopAccounts),
+           let stored = try? JSONDecoder().decode([DesktopAccount].self, from: data) {
+            desktopAccounts = stored
+        } else {
+            desktopAccounts = []
         }
         period = Period(rawValue: defaults.string(forKey: Keys.period) ?? "") ?? .today
         cloudSurchargePercent = defaults.double(forKey: Keys.surcharge)
@@ -248,6 +259,21 @@ final class UsageStore {
         pinned.removeAll { $0.id == id }
     }
 
+    /// Starts Claude Desktop, the usual instance (nil) or another account's, or says why it can't.
+    func startDesktop(_ account: DesktopAccount?) {
+        Task {
+            do {
+                try await DesktopLauncher.start(account)
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "ClaudeWatch couldn't start Claude Desktop\(account.map { " for “\($0.name)”" } ?? "")"
+                alert.informativeText = error.localizedDescription
+                NSApp.activate()
+                alert.runModal()
+            }
+        }
+    }
+
     /// Starts the pinned session in the chosen terminal, or says why it can't.
     func start(_ id: PinnedSession.ID) {
         guard let pin = pinned.first(where: { $0.id == id }) else { return }
@@ -360,6 +386,7 @@ final class UsageStore {
         static let surcharge = "cloudSurchargePercent"
         static let display = "menuBarDisplay"
         static let terminal = "terminalApp"
+        static let desktopAccounts = "desktopAccounts"
         static let budget = "dailyBudget"
         static let budgetAlertDay = "budgetAlertDay"
         static let period = "period"

@@ -56,6 +56,16 @@ struct MenuContentView: View {
                                 }
                             }
                         }
+                        MenuSection(title: "Desktop accounts") {
+                            DesktopLaunchRow(title: "Claude", detail: "Your usual Desktop") { store.startDesktop(nil) }
+                            ForEach(store.desktopAccounts) { account in
+                                DesktopLaunchRow(
+                                    title: account.name.isEmpty ? "Untitled" : account.name,
+                                    detail: DesktopLauncher.folderName(for: account.name).map { "Data in \($0)" } ?? "Needs a name in Settings"
+                                ) { store.startDesktop(account) }
+                                .disabled(DesktopLauncher.folderName(for: account.name) == nil)
+                            }
+                        }
                         GroupSection(row: store.report.otherCLI, expanded: $expanded, note: nil,
                                      sessionAction: pinAction)
                         GroupSection(row: store.report.desktop, expanded: $expanded,
@@ -396,6 +406,33 @@ private struct MenuSection<Content: View>: View {
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
             content
+        }
+    }
+}
+
+/// Starts a Claude Desktop instance (see `DesktopLauncher`), lined up with the pinned session rows.
+private struct DesktopLaunchRow: View {
+    let title: String
+    let detail: String
+    let start: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            HStack(spacing: 6) {
+                Color.clear.frame(width: 10, height: 1)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).lineLimit(1)
+                    Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2, perform: start)
+            Button(action: start) {
+                Image(systemName: "play.circle").font(.body)
+            }
+            .buttonStyle(.borderless)
+            .help("Start \(title) in Claude Desktop, or bring it forward")
         }
     }
 }
