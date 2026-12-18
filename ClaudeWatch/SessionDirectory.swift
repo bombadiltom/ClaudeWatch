@@ -39,23 +39,33 @@ enum SessionDirectory {
         }
     }
 
-    /// Titles of Claude Desktop Code-tab sessions, keyed by the Claude Code session id.
-    static func desktopTitles() -> [String: String] {
-        let dir = home.appendingPathComponent("Library/Application Support/Claude/claude-code-sessions", isDirectory: true)
+    /// The Code-tab sessions of one Claude Desktop data folder: Claude Code session id → title
+    /// (empty if it has none yet).
+    static func desktopSessions(in folder: URL) -> [String: String] {
+        let dir = folder.appendingPathComponent("claude-code-sessions", isDirectory: true)
         guard let enumerator = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil) else {
             return [:]
         }
-        var titles: [String: String] = [:]
+        var sessions: [String: String] = [:]
         for case let url as URL in enumerator
         where url.pathExtension == "json" && url.lastPathComponent.hasPrefix("local_") {
             guard let data = try? Data(contentsOf: url),
                   let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let session = object["cliSessionId"] as? String,
-                  let title = object["title"] as? String, !title.isEmpty
+                  let session = object["cliSessionId"] as? String
             else { continue }
-            titles[session] = title
+            sessions[session] = object["title"] as? String ?? ""
         }
-        return titles
+        return sessions
+    }
+
+    /// The organization Claude Code in the terminal is logged in to, from `~/.claude.json`. Only its
+    /// id is read: it tells which plan the sessions no Desktop started count against.
+    static func claudeCodeOrg(config: URL = home.appendingPathComponent(".claude.json")) -> String? {
+        guard let data = try? Data(contentsOf: config),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let account = object["oauthAccount"] as? [String: Any]
+        else { return nil }
+        return account["organizationUuid"] as? String
     }
 
     private static func isAlive(_ pid: Int32) -> Bool {

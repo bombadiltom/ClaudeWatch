@@ -65,6 +65,16 @@ final class SnapshotTests: XCTestCase {
             PlanUsageView(usage: old, desktopPausedSince: .now.addingTimeInterval(-86_400)).padding(14).frame(width: 380),
             to: dir.appendingPathComponent("plan-desktop-paused.png")
         )
+
+        // Two plans, the second one's in the menu bar, the third without a reading yet.
+        try render(
+            PlanUsageView(accounts: [
+                .init(id: "a", name: "Claude", usage: live),
+                .init(id: "b", name: "Acme", usage: old, inMenuBar: true),
+                .init(id: "c", name: "Globex", usage: nil),
+            ]).padding(14).frame(width: 380),
+            to: dir.appendingPathComponent("plan-accounts.png")
+        )
     }
 
     private func render<V: View>(_ view: V, to url: URL) throws {

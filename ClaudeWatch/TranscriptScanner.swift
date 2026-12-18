@@ -219,7 +219,9 @@ actor TranscriptScanner {
               let resetsAt = LiveLimitsReader.date(from: quota["resetsAt"]),
               let timestamp = (object["timestamp"] as? String).flatMap(Self.parseDate)
         else { return nil }
-        return LimitReading(id: id, utilization: 100, resetsAt: resetsAt, date: timestamp)
+        return LimitReading(
+            id: id, utilization: 100, resetsAt: resetsAt, date: timestamp, session: object["sessionId"] as? String
+        )
     }
 
     /// Exposed for tests.

@@ -63,8 +63,14 @@ the features and the data sources. This file covers what you need to change the 
   New `PinnedSession` fields must be optional, for the same reason as `FileState`'s.
 - **Desktop accounts:** `DesktopLauncher` starts Claude Desktop as a new process, for another account with
   Chromium's `--user-data-dir` (Desktop ignores its own `CLAUDE_USER_DATA_DIR` in signed builds). Desktop
-  allows one instance per data folder, so starting a running one brings it forward. Nothing reads the other
-  accounts' data yet: their usage and plan limits would need to be shown per account, not mixed into one plan.
+  allows one instance per data folder, so starting a running one brings it forward.
+- **Several plans:** `PlanAccounts` makes one plan per organization from each Desktop folder's samples (their
+  `org`), so folders logged in to the same organization share one. A Claude Code reading or plan request
+  counts for the plan whose Desktop folder lists its session (`claude-code-sessions`); all others count for
+  the organization Claude Code is logged in to (`oauthAccount.organizationUuid` in `~/.claude.json`, only
+  that id), else the usual Desktop's. Never mix them into one plan. The menu bar follows the Desktop window
+  last active (`DesktopProcess` reads its `--user-data-dir`) unless Settings picks a plan. Token and cost
+  totals still add up all accounts.
 - **Deleted transcripts:** Claude Code deletes transcripts after `cleanupPeriodDays`. The scanner keeps entries
   of files that disappeared, so totals don't shrink.
 - **Scanner cache:** the scanner reads incrementally (byte offset and inode per file) and caches its state in

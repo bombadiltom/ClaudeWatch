@@ -33,11 +33,23 @@ final class UsageStore {
     private(set) var isScanning = false
     private(set) var hasScanned = false
     private(set) var lastUpdated: Date?
-    /// Plan utilization from Claude Desktop or Claude Code's own readings, brought up to date with
-    /// the Claude Code usage since (see `PlanEstimator`); nil if neither has recorded any.
-    private(set) var planUsage: PlanUsage?
-    /// Desktop's reading as saved.
-    private var desktopPlanUsage: PlanUsage?
+    /// Each plan: the usual Desktop's, and one per other Desktop account logged in to another
+    /// organization (see `PlanAccounts`).
+    private(set) var planAccounts: [PlanAccount] = []
+    /// The plan the menu bar shows: the chosen one, or the one of the Desktop window last active.
+    var shownAccount: PlanAccount? {
+        planAccounts.first { $0.id == menuBarAccount }
+            ?? planAccounts.first { $0.folders.contains(activeDesktopFolder) }
+            ?? planAccounts.first
+    }
+    /// Plan utilization of the shown plan from Claude Desktop or Claude Code's own readings, brought
+    /// up to date with the Claude Code usage since (see `PlanEstimator`); nil if neither has
+    /// recorded any.
+    var planUsage: PlanUsage? { shownAccount?.usage }
+    /// What each Desktop data folder holds: plan samples and Code-tab sessions.
+    private var desktopFolders: [DesktopFolder] = []
+    /// The organization Claude Code in the terminal is logged in to.
+    private var claudeCodeOrg: String?
     /// Limits Claude Code saw, from the plugin or the status line (see `LiveLimitsReader`).
     private var liveReadings: [LimitReading] = []
     /// When the plugin or the status line last saved the limits, for Settings.
@@ -75,7 +87,30 @@ final class UsageStore {
 
     /// Other Claude Desktop logins, each started with a data folder of its own (see `DesktopLauncher`).
     var desktopAccounts: [DesktopAccount] {
-        didSet { save(desktopAccounts, forKey: Keys.desktopAccounts) }
+        didSet {
+            save(desktopAccounts, forKey: Keys.desktopAccounts)
+            if desktopAccounts.map(\.name) != oldValue.map(\.name) { refresh() }
+        }
+    }
+
+    /// What the menu calls the usual Desktop, e.g. "Private"; empty for "Claude".
+    var usualDesktopName: String {
+        didSet {
+            defaults.set(usualDesktopName, forKey: Keys.usualDesktopName)
+            updatePlanUsage()
+        }
+    }
+
+    var usualDesktopTitle: String { DesktopFolder.names(for: [], usualName: usualDesktopName)[0].name }
+
+    /// The plan the menu bar shows: an account id, or "" to follow the Desktop window last active.
+    var menuBarAccount: String {
+        didSet { defaults.set(menuBarAccount, forKey: Keys.menuBarAccount) }
+    }
+
+    /// The data folder of the Desktop window last active, e.g. "Claude-Work".
+    private(set) var activeDesktopFolder: String {
+        didSet { defaults.set(activeDesktopFolder, forKey: Keys.activeDesktopFolder) }
     }
 
     /// Notify once a day when today's AWS cost passes this many dollars. 0 turns it off.
@@ -133,6 +168,9 @@ final class UsageStore {
         cloudSurchargePercent = defaults.double(forKey: Keys.surcharge)
         menuBarDisplay = MenuBarDisplay(rawValue: defaults.string(forKey: Keys.display) ?? "") ?? .planAndCloud
         terminalApp = TerminalApp(rawValue: defaults.string(forKey: Keys.terminal) ?? "") ?? .terminal
+        usualDesktopName = defaults.string(forKey: Keys.usualDesktopName) ?? ""
+        menuBarAccount = defaults.string(forKey: Keys.menuBarAccount) ?? ""
+        activeDesktopFolder = defaults.string(forKey: Keys.activeDesktopFolder) ?? DesktopFolder.usual
         dailyBudget = defaults.double(forKey: Keys.budget)
         planAlertPercent = defaults.object(forKey: Keys.planAlert) as? Double ?? 80
         weeklyAlertPercent = defaults.object(forKey: Keys.weeklyAlert) as? Double ?? 80
@@ -153,6 +191,29 @@ final class UsageStore {
         ) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app.bundleIdentifier == DesktopLauncher.bundleID
+            else { return }
+            let pid = app.processIdentifier
+            Task { @MainActor in self?.desktopActivated(pid: pid) }
+        }
+        if let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == DesktopLauncher.bundleID {
+            desktopActivated(pid: app.processIdentifier)
+        }
+    }
+
+    /// A Claude Desktop window came to the front: the menu bar follows its plan, if it's one of the
+    /// accounts set up here.
+    private func desktopActivated(pid: pid_t) {
+        guard let folder = DesktopProcess.folder(of: pid),
+              DesktopFolder.names(for: desktopAccounts).contains(where: { $0.folder == folder }),
+              folder != activeDesktopFolder
+        else { return }
+        activeDesktopFolder = folder
+        evaluatePlanAlert()
     }
 
     // MARK: - Refreshing
@@ -160,15 +221,27 @@ final class UsageStore {
     func refresh() {
         guard !isScanning else { return }
         isScanning = true
+        let names = DesktopFolder.names(for: desktopAccounts, usualName: usualDesktopName).map { DesktopFolder(folder: $0.folder, name: $0.name) }
+        let readOrg = names.count > 1
         Task {
             let result = await scanner.scan()
-            let (live, titles, factors, plan, readings) = await Task.detached(priority: .utility) {
-                (SessionDirectory.liveSessions(), SessionDirectory.desktopTitles(),
-                 SideRequests.factors(entries: result.entries, snapshots: result.snapshots),
-                 PlanUsageReader.read(), LiveLimitsReader.read(prune: !Self.isTesting))
+            let (live, folders, titles, org, factors, readings) = await Task.detached(priority: .utility) {
+                var titles: [String: String] = [:]
+                let folders = names.map { folder in
+                    var folder = folder
+                    let sessions = SessionDirectory.desktopSessions(in: Self.url(of: folder.folder))
+                    titles.merge(sessions.filter { !$0.value.isEmpty }) { first, _ in first }
+                    folder.sessions = Set(sessions.keys)
+                    folder.samples = PlanUsageReader.samples(from: Self.planFile(of: folder.folder))
+                    return folder
+                }
+                return (SessionDirectory.liveSessions(), folders, titles, readOrg ? SessionDirectory.claudeCodeOrg() : nil,
+                        SideRequests.factors(entries: result.entries, snapshots: result.snapshots),
+                        LiveLimitsReader.read(prune: !Self.isTesting))
             }.value
             self.scan = result
-            self.desktopPlanUsage = plan
+            self.desktopFolders = folders
+            self.claudeCodeOrg = org
             self.liveReadings = readings
             self.factors = factors
             self.live = live
@@ -200,12 +273,18 @@ final class UsageStore {
         // Desktop's log is larger and says little that's new, so once a minute.
         let readLog = Date.now.timeIntervalSince(desktopLogChecked) > 60 && !Self.isTesting
         if readLog { desktopLogChecked = .now }
+        let folders = desktopFolders
         Task {
-            let (plan, readings, paused) = await Task.detached(priority: .utility) {
-                (PlanUsageReader.read(), LiveLimitsReader.read(prune: false), readLog ? DesktopSampling.pausedSince() : nil)
+            let (folders, readings, paused) = await Task.detached(priority: .utility) {
+                (folders.map { folder in
+                    var folder = folder
+                    folder.samples = PlanUsageReader.samples(from: Self.planFile(of: folder.folder))
+                    return folder
+                 },
+                 LiveLimitsReader.read(prune: false), readLog ? DesktopSampling.pausedSince() : nil)
             }.value
             self.isReadingPlan = false
-            self.desktopPlanUsage = plan
+            self.desktopFolders = folders
             self.liveReadings = readings
             if readLog, self.desktopPausedSince != paused { self.desktopPausedSince = paused }
             // Even without new readings, a window may just have reset.
@@ -214,11 +293,27 @@ final class UsageStore {
     }
 
     private func updatePlanUsage() {
-        let estimated = PlanEstimator.estimate(
-            desktopPlanUsage, plan: planRequestCache, readings: scan.limitReadings + liveReadings
+        // Current names: a rename shows before the next read of the folders.
+        let names = Dictionary(uniqueKeysWithValues: DesktopFolder.names(for: desktopAccounts, usualName: usualDesktopName))
+        let folders = desktopFolders.map { folder in
+            var folder = folder
+            folder.name = names[folder.folder] ?? folder.name
+            return folder
+        }
+        let accounts = PlanAccounts.estimate(
+            PlanAccounts.build(folders, claudeCodeOrg: claudeCodeOrg),
+            readings: scan.limitReadings + liveReadings, plan: planRequestCache
         )
-        if planUsage != estimated { planUsage = estimated }
+        if planAccounts != accounts { planAccounts = accounts }
         evaluatePlanAlert()
+    }
+
+    private nonisolated static func url(of folder: String) -> URL {
+        DesktopLauncher.applicationSupport.appendingPathComponent(folder, isDirectory: true)
+    }
+
+    private nonisolated static func planFile(of folder: String) -> URL {
+        url(of: folder).appendingPathComponent("plan-usage-history.json")
     }
 
     private nonisolated static var isTesting: Bool {
@@ -231,7 +326,7 @@ final class UsageStore {
         return scan.entries.compactMap { entry in
             guard !entry.backend.isCloudBilled, entry.timestamp > since else { return nil }
             let value = (Pricing.cost(of: entry) ?? 0) * (factors[entry.messageID] ?? 1)
-            return PlanEstimator.Usage(date: entry.timestamp, value: value)
+            return PlanEstimator.Usage(date: entry.timestamp, value: value, session: entry.sessionID)
         }
     }
 
@@ -323,19 +418,24 @@ final class UsageStore {
 
     /// Notifies once when the 5-hour or weekly usage reaches its threshold, and again only after it
     /// has dropped below (a new window).
+    /// Each plan has alerts of its own; the first keeps the keys from before there were several.
     private func evaluatePlanAlert() {
-        guard let usage = planUsage else { return }
-        alert(
-            usage: usage.fiveHour(), threshold: planAlertPercent, firedKey: Keys.planAlertFired,
-            name: "5-hour", resetsAt: usage.limit(PlanUsageReader.fiveHour)?.resetsAt
-        )
-        alert(
-            usage: usage.limit(PlanUsageReader.weekly)?.utilization, threshold: weeklyAlertPercent,
-            firedKey: Keys.weeklyAlertFired, name: "weekly", resetsAt: nil
-        )
+        for (index, account) in planAccounts.enumerated() {
+            guard let usage = account.usage else { continue }
+            let suffix = index == 0 ? "" : "-\(account.id)"
+            let plan = planAccounts.count > 1 ? account.name : nil
+            alert(
+                usage: usage.fiveHour(), threshold: planAlertPercent, firedKey: Keys.planAlertFired + suffix,
+                name: "5-hour", plan: plan, resetsAt: usage.limit(PlanUsageReader.fiveHour)?.resetsAt
+            )
+            alert(
+                usage: usage.limit(PlanUsageReader.weekly)?.utilization, threshold: weeklyAlertPercent,
+                firedKey: Keys.weeklyAlertFired + suffix, name: "weekly", plan: plan, resetsAt: nil
+            )
+        }
     }
 
-    private func alert(usage: Double?, threshold: Double, firedKey: String, name: String, resetsAt: Date?) {
+    private func alert(usage: Double?, threshold: Double, firedKey: String, name: String, plan: String?, resetsAt: Date?) {
         guard threshold > 0, let usage else { return }
         let fired = defaults.bool(forKey: firedKey)
         if usage < threshold {
@@ -346,7 +446,7 @@ final class UsageStore {
         defaults.set(true, forKey: firedKey)
 
         let content = UNMutableNotificationContent()
-        content.title = "\(name.prefix(1).uppercased() + name.dropFirst()) plan usage at \(Int(usage.rounded()))%"
+        content.title = "\(plan.map { "\($0): " } ?? "")\(name.prefix(1).uppercased() + name.dropFirst()) plan usage at \(Int(usage.rounded()))%"
         if let resetsAt {
             content.body = "The window resets at about \(resetsAt.formatted(date: .omitted, time: .shortened))."
         } else {
@@ -387,6 +487,9 @@ final class UsageStore {
         static let display = "menuBarDisplay"
         static let terminal = "terminalApp"
         static let desktopAccounts = "desktopAccounts"
+        static let menuBarAccount = "menuBarAccount"
+        static let usualDesktopName = "usualDesktopName"
+        static let activeDesktopFolder = "activeDesktopFolder"
         static let budget = "dailyBudget"
         static let budgetAlertDay = "budgetAlertDay"
         static let period = "period"

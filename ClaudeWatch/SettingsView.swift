@@ -83,6 +83,14 @@ struct SettingsView: View {
                 ForEach(MenuBarDisplay.allCases) { Text($0.title).tag($0) }
             }
 
+            if store.planAccounts.count > 1 {
+                Picker("Plan limits of", selection: $store.menuBarAccount) {
+                    Text("Active Desktop window").tag("")
+                    ForEach(store.planAccounts) { Text($0.name).tag($0.id) }
+                }
+                .help("Which plan's limits the menu bar shows. Active Desktop window switches to the account of the Claude Desktop window you used last.")
+            }
+
             HStack {
                 Text("Bedrock surcharge")
                 Spacer()
@@ -196,11 +204,15 @@ struct DesktopAccountsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Claude Desktop accounts").font(.subheadline.weight(.semibold))
-            Text("The ▶ buttons under Desktop accounts in the menu start Claude Desktop. Add another account to run a second Desktop next to it, with its own login: it keeps its data in a folder of its own. ClaudeWatch doesn't count their usage or plan limits yet. Desktop doesn't officially support this, so an update could break it.")
+            Text("The ▶ buttons under Desktop accounts in the menu start Claude Desktop. Add another account to run a second Desktop next to it, with its own login: it keeps its data in a folder of its own. The menu shows each account's plan limits; token and cost totals add up all accounts. Desktop doesn't officially support this, so an update could break it.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            row(title: Text("Claude"), folder: "~/Library/Application Support/Claude", account: nil)
+            HStack(spacing: 8) {
+                row(title: TextField("Claude", text: $store.usualDesktopName), folder: "~/Library/Application Support/Claude", account: nil)
+                // Lines its field up with the accounts', which have a remove button.
+                Image(systemName: "minus.circle").hidden()
+            }
             ForEach(store.desktopAccounts) { account in
                 HStack(spacing: 8) {
                     row(

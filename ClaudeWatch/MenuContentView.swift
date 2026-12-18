@@ -43,7 +43,12 @@ struct MenuContentView: View {
                 }
                 .padding(.vertical, 6)
             } else {
-                PlanUsageView(usage: store.planUsage, desktopPausedSince: store.desktopPausedSince)
+                PlanUsageView(
+                    accounts: store.planAccounts.map {
+                        PlanUsageView.Account(id: $0.id, name: $0.name, usage: $0.usage, inMenuBar: $0.id == store.shownAccount?.id)
+                    },
+                    desktopPausedSince: store.desktopPausedSince
+                )
                 SummaryView(totals: store.report.overall)
 
                 ScrollView {
@@ -57,7 +62,7 @@ struct MenuContentView: View {
                             }
                         }
                         MenuSection(title: "Desktop accounts") {
-                            DesktopLaunchRow(title: "Claude", detail: "Your usual Desktop") { store.startDesktop(nil) }
+                            DesktopLaunchRow(title: store.usualDesktopTitle, detail: "Your usual Desktop") { store.startDesktop(nil) }
                             ForEach(store.desktopAccounts) { account in
                                 DesktopLaunchRow(
                                     title: account.name.isEmpty ? "Untitled" : account.name,
@@ -251,62 +256,113 @@ private struct Metric: View {
     }
 }
 
+/// The plan limits: of one plan, or of each Desktop account's plan, the one in the menu bar marked.
 struct PlanUsageView: View {
-    let usage: PlanUsage?
+    struct Account: Identifiable {
+        var id: String
+        var name: String
+        var usage: PlanUsage?
+        var inMenuBar = false
+    }
+
+    let accounts: [Account]
     /// When Claude Desktop paused its samples (see `DesktopSampling`).
     var desktopPausedSince: Date? = nil
 
+    init(accounts: [Account], desktopPausedSince: Date? = nil) {
+        self.accounts = accounts
+        self.desktopPausedSince = desktopPausedSince
+    }
+
+    init(usage: PlanUsage?, desktopPausedSince: Date? = nil) {
+        self.init(accounts: [Account(id: "", name: "", usage: usage, inMenuBar: true)], desktopPausedSince: desktopPausedSince)
+    }
+
+    /// The plan the menu bar shows: the footnote and Desktop's pause are about it.
+    private var usage: PlanUsage? { (accounts.first(where: \.inMenuBar) ?? accounts.first)?.usage }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
+            if accounts.count > 1 {
                 Text("Plan limits").font(.subheadline.weight(.semibold))
-                Spacer()
-                if let usage {
-                    // Re-evaluated every 30 s, so the age and the stale colour don't freeze.
-                    TimelineView(.periodic(from: .now, by: 30)) { context in
-                        Text(Self.source(usage, now: context.date))
-                            .font(.caption2)
-                            .foregroundStyle(usage.isStale(now: context.date) ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                    }
-                }
-            }
-            if let usage {
-                ForEach(usage.limits) { limit in
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(limit.label).font(.callout)
-                            if let reset = limit.resetsAt {
-                                Text("resets \(limit.resetIsExact ? "" : "about ")\(Self.time(reset))")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text("\(limit.isEstimated ? "≈ " : "")\(Int(limit.utilization.rounded()))% used").monospacedDigit()
-                        }
-                        LimitBar(limit: limit)
-                        if let detail = Self.detail(limit) {
-                            Text(detail)
+                ForEach(accounts) { account in
+                    if account.id != accounts.first?.id { Divider().padding(.vertical, 2) }
+                    VStack(alignment: .leading, spacing: 4) {
+                        header(Text(account.name).font(.callout.weight(.medium)), usage: account.usage, inMenuBar: account.inMenuBar)
+                        if let usage = account.usage {
+                            limits(usage)
+                        } else {
+                            Text("No reading yet. Desktop saves one every 15 minutes while it runs with this login.")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
+            } else {
+                header(Text("Plan limits").font(.subheadline.weight(.semibold)), usage: usage, inMenuBar: false)
+                if let usage { limits(usage) }
+            }
+            if let usage {
                 Text(Self.footnote(usage))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                desktopPausedWarning
-            } else {
+            } else if accounts.count <= 1 {
                 Text("Claude Desktop records your 5-hour and weekly plan usage while it runs. Open Claude Desktop, or set up ClaudeWatch's Claude Code plugin in Settings, to see it here.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                desktopPausedWarning
             }
+            desktopPausedWarning
         }
         .padding(10)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func header(_ title: Text, usage: PlanUsage?, inMenuBar: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            title
+            if inMenuBar {
+                Image(systemName: "menubar.rectangle")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .help("The menu bar shows this plan")
+            }
+            Spacer()
+            if let usage {
+                // Re-evaluated every 30 s, so the age and the stale colour don't freeze.
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    Text(Self.source(usage, now: context.date))
+                        .font(.caption2)
+                        .foregroundStyle(usage.isStale(now: context.date) ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                }
+            }
+        }
+    }
+
+    private func limits(_ usage: PlanUsage) -> some View {
+        ForEach(usage.limits) { limit in
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(limit.label).font(.callout)
+                    if let reset = limit.resetsAt {
+                        Text("resets \(limit.resetIsExact ? "" : "about ")\(Self.time(reset))")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text("\(limit.isEstimated ? "≈ " : "")\(Int(limit.utilization.rounded()))% used").monospacedDigit()
+                }
+                LimitBar(limit: limit)
+                if let detail = Self.detail(limit) {
+                    Text(detail)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 
     /// Shown once the numbers are getting old while Desktop isn't sampling: its samples are the only

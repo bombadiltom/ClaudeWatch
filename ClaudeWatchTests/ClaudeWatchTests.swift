@@ -417,7 +417,8 @@ final class LimitReadingTests: XCTestCase {
         XCTAssertTrue(result.entries.isEmpty)
         XCTAssertEqual(result.limitReadings, [LimitReading(
             id: "fh", utilization: 100, resetsAt: Date(timeIntervalSince1970: 1_795_354_800),
-            date: try XCTUnwrap(ISO8601DateFormatter.withFractionalSeconds.date(from: "2026-11-22T11:38:42.946Z"))
+            date: try XCTUnwrap(ISO8601DateFormatter.withFractionalSeconds.date(from: "2026-11-22T11:38:42.946Z")),
+            session: "s1"
         )])
     }
 }

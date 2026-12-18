@@ -52,12 +52,18 @@ struct MenuBarLabel: View {
         var result: [Part] = []
         let showPlan = store.menuBarDisplay == .planAndCloud || store.menuBarDisplay == .plan
         let showCloud = store.menuBarDisplay == .planAndCloud || store.menuBarDisplay == .cloud
+        // With several plans, a letter says whose limits these are, e.g. "W 5h 12%".
+        let accounts = store.planAccounts
+        if showPlan, accounts.count > 1, let shown = store.shownAccount {
+            result.append(Part(text: shown.tag, widestText: accounts.map(\.tag), alignRight: false, spoken: shown.name))
+        }
         if showPlan, let usage = store.planUsage {
             for (label, name, value) in [("5h", "5-hour", usage.fiveHour()), ("7d", "weekly", usage.weekly())] {
                 guard let value else { continue }
                 let percent = "\(Int(value.rounded()))%"
                 // The label and its number in slots of their own, so the padding sits between them.
-                result.append(Part(text: label, widestText: [], alignRight: false, spoken: ""))
+                let afterTag = result.count == 1 && accounts.count > 1
+                result.append(Part(text: label, widestText: [], alignRight: false, spoken: "", separator: afterTag ? " " : MenuBarImage.separator))
                 result.append(Part(
                     text: percent, widestText: ["100%"], alignRight: true, spoken: "\(name) \(percent)", separator: " "
                 ))

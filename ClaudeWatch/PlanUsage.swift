@@ -31,6 +31,12 @@ struct PlanSample: Sendable, Equatable {
     var values: [String: Double]
 }
 
+/// A Desktop sample with the organization (the plan) it was taken for.
+struct OrgSample: Sendable, Equatable {
+    var org: String?
+    var sample: PlanSample
+}
+
 /// The plan's utilization as Claude Desktop last saw it, plus its earlier readings.
 struct PlanUsage: Sendable, Equatable {
     var limits: [PlanLimit]
@@ -79,6 +85,9 @@ struct LimitReading: Codable, Sendable, Equatable {
     var resetsAt: Date
     /// When Claude Code got it.
     var date: Date
+    /// The Claude Code session that got it, which tells whose plan it is (see `PlanAccount`). Nil in
+    /// readings cached before ClaudeWatch kept it.
+    var session: String?
 
     /// The window id for Claude Code's names (`five_hour`, `seven_day`); nil for other limits.
     static func id(for name: String) -> String? {
@@ -123,7 +132,8 @@ enum LiveLimitsReader {
                 continue
             }
             guard let data = try? Data(contentsOf: url) else { continue }
-            readings += parse(data, date: modified)
+            let session = url.deletingPathExtension().lastPathComponent
+            readings += parse(data, date: modified).map { var reading = $0; reading.session = session; return reading }
         }
         return readings
     }
@@ -176,26 +186,40 @@ enum PlanUsageReader {
         return parse(data)
     }
 
+    /// The newest sample's organization, with its readings.
     static func parse(_ data: Data) -> PlanUsage? {
+        let samples = samples(in: data)
+        guard let newest = samples.max(by: { $0.sample.date < $1.sample.date }) else { return nil }
+        return usage(from: samples.filter { $0.org == newest.org })
+    }
+
+    /// Every sample in the file, with the organization it was taken for.
+    static func samples(from url: URL) -> [OrgSample] {
+        (try? Data(contentsOf: url)).map(samples(in:)) ?? []
+    }
+
+    static func samples(in data: Data) -> [OrgSample] {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let raw = object["samples"] as? [[String: Any]]
-        else { return nil }
-
-        let samples = raw.compactMap { sample -> (org: String?, sample: PlanSample)? in
+        else { return [] }
+        return raw.compactMap { sample in
             guard let t = (sample["t"] as? NSNumber)?.doubleValue,
                   let usage = sample["u"] as? [String: Any]
             else { return nil }
             let values = usage.compactMapValues { ($0 as? NSNumber)?.doubleValue }
             guard !values.isEmpty else { return nil }
-            return (sample["org"] as? String, PlanSample(date: Date(timeIntervalSince1970: t / 1000), values: values))
+            return OrgSample(org: sample["org"] as? String, sample: PlanSample(date: Date(timeIntervalSince1970: t / 1000), values: values))
         }
-        guard let newest = samples.max(by: { $0.sample.date < $1.sample.date }) else { return nil }
+    }
 
-        let limits = newest.sample.values
+    /// The usage of one organization's samples: the newest one's limits, all of them as history.
+    static func usage(from samples: [OrgSample]) -> PlanUsage? {
+        let history = samples.map(\.sample).sorted { $0.date < $1.date }
+        guard let newest = history.last else { return nil }
+        let limits = newest.values
             .map { PlanLimit(id: $0.key, label: label(for: $0.key), utilization: $0.value) }
             .sorted { order(of: $0.id) < order(of: $1.id) }
-        let history = samples.filter { $0.org == newest.org }.map(\.sample).sorted { $0.date < $1.date }
-        return PlanUsage(limits: limits, asOf: newest.sample.date, samples: history)
+        return PlanUsage(limits: limits, asOf: newest.date, samples: history)
     }
 
     static func label(for key: String) -> String {
@@ -234,6 +258,8 @@ enum PlanEstimator {
         var date: Date
         /// API list-price value, including side requests.
         var value: Double
+        /// The Claude Code session that sent it, which tells whose plan it counts against.
+        var session: String? = nil
     }
 
     static let window: TimeInterval = 5 * 3600
