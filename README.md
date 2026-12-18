@@ -68,7 +68,7 @@ Edit a pin in Settings (✎ or a double-click opens it in its own window). Give 
 
 **Desktop accounts:** the ▶ buttons in this section of the menu start Claude Desktop, or bring it forward. To use another subscription in Desktop, add an account under **Claude Desktop accounts** in Settings: its row then starts a second Desktop next to the first, with its own data folder (`~/Library/Application Support/Claude-<name>`) and so its own login, like `open -n -a Claude --args --user-data-dir=<folder>`. Desktop doesn't officially support that switch, so an update may break it.
 
-**Several plans:** with Desktop accounts logged in to different plans, the menu shows each plan's limits, from that Desktop's samples and the Claude Code sessions its Code tab started. Terminal sessions count for the plan Claude Code is logged in to. The menu bar shows the plan of the Desktop window you used last, with its first letter (e.g. `W 5h 12%`), or the plan you pick in Settings. Token and cost totals still add up all accounts.
+**Several plans:** with Desktop accounts logged in to different plans, the menu shows each plan's limits, from that Desktop's samples and the Claude Code sessions its Code tab started. Terminal sessions count for the plan Claude Code is logged in to. The menu bar shows the plan of the Desktop window you used last, with its first letter (e.g. `W 5h 12%`), or the plan you pick in Settings. Under the totals, the menu also splits the plan tokens and their value by plan, counted the same way.
 
 ### Caveats
 

@@ -118,6 +118,11 @@ struct UsageReport: Sendable, Equatable {
     var pinned: [UsageRow] = []
     var desktop = UsageRow(id: "desktop", title: "Claude Desktop")
     var otherCLI = UsageRow(id: "other", title: "Other Claude Code sessions")
+    /// Totals per plan account id (see `PlanAccount`), when there are accounts to tell apart.
+    var accounts: [String: Totals] = [:]
+    /// `desktop` split by plan account, in the accounts' order, when there are several: one group
+    /// per account with Desktop sessions in the period.
+    var desktopByAccount: [UsageRow] = []
 
     static let empty = UsageReport(period: .today)
 
@@ -130,6 +135,7 @@ struct UsageReport: Sendable, Equatable {
         live: [LiveSession],
         cloudSurcharge: Double,
         factors: [String: Double] = [:],
+        accounts: [PlanAccount] = [],
         now: Date = .now
     ) -> UsageReport {
         let start = period.start(now: now)
@@ -146,14 +152,29 @@ struct UsageReport: Sendable, Equatable {
             return index
         }
 
+        let claimed = accounts.reduce(into: Set<String>()) { $0.formUnion($1.sessions) }
+        var ownerBySession: [String: String?] = [:]
+        func owner(of session: String) -> String? {
+            if let cached = ownerBySession[session] { return cached }
+            let owner = PlanAccounts.owner(of: session, in: accounts, claimed: claimed)
+            ownerBySession[session] = owner
+            return owner
+        }
+
         // project path → session id → row
         var desktopProjects: [String: [String: UsageRow]] = [:]
         var otherProjects: [String: [String: UsageRow]] = [:]
+        // account id → project path → session id → row, and the account's Desktop totals
+        var desktopAccountProjects: [String: [String: [String: UsageRow]]] = [:]
+        var desktopAccountTotals: [String: Totals] = [:]
 
         for entry in entries {
             if let start, entry.timestamp < start { continue }
             let factor = factors[entry.messageID] ?? 1
             report.overall.add(entry, factor: factor, cloudSurcharge: cloudSurcharge)
+            if accounts.count > 1, let account = owner(of: entry.sessionID) {
+                report.accounts[account, default: Totals()].add(entry, factor: factor, cloudSurcharge: cloudSurcharge)
+            }
 
             if let index = pinIndex(for: entry.sessionID) {
                 add(entry, factor: factor, to: &pinnedRows[index], cloudSurcharge: cloudSurcharge)
@@ -166,6 +187,10 @@ struct UsageReport: Sendable, Equatable {
             add(entry, factor: factor, to: &sessionRow, cloudSurcharge: cloudSurcharge)
             if entry.isDesktop {
                 desktopProjects[entry.project, default: [:]][entry.sessionID] = sessionRow
+                if accounts.count > 1, let account = owner(of: entry.sessionID) {
+                    desktopAccountProjects[account, default: [:]][entry.project, default: [:]][entry.sessionID] = sessionRow
+                    desktopAccountTotals[account, default: Totals()].add(entry, factor: factor, cloudSurcharge: cloudSurcharge)
+                }
             } else {
                 otherProjects[entry.project, default: [:]][entry.sessionID] = sessionRow
             }
@@ -179,6 +204,13 @@ struct UsageReport: Sendable, Equatable {
         }
         report.pinned = pinnedRows
         report.desktop.children = projectRows(desktopProjects, live: liveByID, prefix: "desktop")
+        report.desktopByAccount = accounts.compactMap { account in
+            guard let projects = desktopAccountProjects[account.id] else { return nil }
+            var row = UsageRow(id: "desktop:\(account.id)", title: "Claude Desktop · \(account.name)")
+            row.totals = desktopAccountTotals[account.id] ?? Totals()
+            row.children = projectRows(projects, live: liveByID, prefix: "desktop:\(account.id)")
+            return row
+        }
         report.otherCLI.children = projectRows(otherProjects, live: liveByID, prefix: "other")
         return report
     }

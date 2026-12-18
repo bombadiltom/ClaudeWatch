@@ -69,8 +69,8 @@ the features and the data sources. This file covers what you need to change the 
   counts for the plan whose Desktop folder lists its session (`claude-code-sessions`); all others count for
   the organization Claude Code is logged in to (`oauthAccount.organizationUuid` in `~/.claude.json`, only
   that id), else the usual Desktop's. Never mix them into one plan. The menu bar follows the Desktop window
-  last active (`DesktopProcess` reads its `--user-data-dir`) unless Settings picks a plan. Token and cost
-  totals still add up all accounts.
+  last active (`DesktopProcess` reads its `--user-data-dir`) unless Settings picks a plan. `UsageReport.accounts`
+  splits the totals by the same rule; the summary shows each plan's tokens and value.
 - **Deleted transcripts:** Claude Code deletes transcripts after `cleanupPeriodDays`. The scanner keeps entries
   of files that disappeared, so totals don't shrink.
 - **Scanner cache:** the scanner reads incrementally (byte offset and inode per file) and caches its state in

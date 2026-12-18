@@ -56,6 +56,43 @@ final class PlanAccountsTests: XCTestCase {
         XCTAssertEqual(accounts[1].usage?.limit("sd")?.utilization, 20)
     }
 
+    func testTotalsSplitByPlan() {
+        let folders = [
+            DesktopFolder(folder: "Claude", name: "Private", samples: [sample(acme, minutesAgo: 60, fh: 10, sd: 40)], sessions: ["acme-tab"]),
+            DesktopFolder(folder: "Claude-Globex", name: "Globex", samples: [sample(globex, minutesAgo: 60, fh: 5, sd: 20)], sessions: ["globex-tab"]),
+        ]
+        let accounts = PlanAccounts.build(folders, claudeCodeOrg: acme)
+        let entries = [ // $4 each
+            UsageEntry.fixture(session: "acme-tab", model: "claude-opus-5-5", input: 1_000_000, entrypoint: "claude-desktop", at: now),
+            UsageEntry.fixture(session: "terminal", model: "claude-opus-5-5", input: 1_000_000, at: now),
+            UsageEntry.fixture(session: "globex-tab", model: "claude-opus-5-5", input: 1_000_000, entrypoint: "claude-desktop", at: now),
+            UsageEntry.fixture(session: "bedrock", model: "claude-opus-5-5", input: 1_000_000, backend: .bedrock, at: now),
+        ]
+        let report = UsageReport.build(
+            entries: entries, period: .all, pinned: [], titles: [:], live: [], cloudSurcharge: 0, accounts: accounts, now: now
+        )
+        XCTAssertEqual(report.accounts[acme]?.planValue ?? 0, 8, accuracy: 0.0001)
+        XCTAssertEqual(report.accounts[acme]?.planTokens, 2_000_000)
+        XCTAssertEqual(report.accounts[globex]?.planValue ?? 0, 4, accuracy: 0.0001)
+        XCTAssertEqual(report.accounts[globex]?.planTokens, 1_000_000)
+        // AWS bills Bedrock, not a plan: it adds no plan tokens.
+        XCTAssertEqual(report.accounts[acme]?.cloudCost ?? 0, 4, accuracy: 0.0001)
+        XCTAssertEqual(report.overall.planValue, 12, accuracy: 0.0001)
+        // The Desktop group, split: terminal sessions aren't in it.
+        XCTAssertEqual(report.desktopByAccount.map(\.title), ["Claude Desktop · Private", "Claude Desktop · Globex"])
+        XCTAssertEqual(report.desktopByAccount.map(\.totals.planTokens), [1_000_000, 1_000_000])
+        XCTAssertEqual(report.desktopByAccount.map { $0.children.first?.children.map(\.id) }, [["acme-tab"], ["globex-tab"]])
+        XCTAssertEqual(report.desktop.totals.planTokens, 2_000_000)
+
+        // One plan: nothing to split.
+        XCTAssertTrue(UsageReport.build(
+            entries: entries, period: .all, pinned: [], titles: [:], live: [], cloudSurcharge: 0, accounts: [accounts[0]], now: now
+        ).accounts.isEmpty)
+        XCTAssertTrue(UsageReport.build(
+            entries: entries, period: .all, pinned: [], titles: [:], live: [], cloudSurcharge: 0, accounts: [accounts[0]], now: now
+        ).desktopByAccount.isEmpty)
+    }
+
     func testTheUsualDesktopCanBeRenamed() {
         let accounts = [DesktopAccount(name: " Work "), DesktopAccount(name: ""), DesktopAccount(name: "Work")]
         XCTAssertEqual(DesktopFolder.names(for: accounts).map(\.name), ["Claude", "Work"])

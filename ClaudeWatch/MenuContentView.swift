@@ -49,7 +49,11 @@ struct MenuContentView: View {
                     },
                     desktopPausedSince: store.desktopPausedSince
                 )
-                SummaryView(totals: store.report.overall)
+                SummaryView(
+                    totals: store.report.overall,
+                    accounts: store.planAccounts.count > 1
+                        ? store.planAccounts.map { ($0.name, store.report.accounts[$0.id] ?? Totals()) } : []
+                )
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
@@ -73,9 +77,12 @@ struct MenuContentView: View {
                         }
                         GroupSection(row: store.report.otherCLI, expanded: $expanded, note: nil,
                                      sessionAction: pinAction)
-                        GroupSection(row: store.report.desktop, expanded: $expanded,
-                                     note: "Plan usage counts toward your plan limits. ≈ $ is its value at API list prices.",
-                                     sessionAction: pinAction)
+                        // One group per plan when there are several (see `PlanAccount`).
+                        ForEach(store.report.desktopByAccount.isEmpty ? [store.report.desktop] : store.report.desktopByAccount) { group in
+                            GroupSection(row: group, expanded: $expanded,
+                                         note: "Plan usage counts toward your plan limits. ≈ $ is its value at API list prices.",
+                                         sessionAction: pinAction)
+                        }
                     }
                     // Inset the rows, not the scroll view, so the scroller sits at the popover's edge
                     // instead of on top of the numbers.
@@ -193,6 +200,8 @@ private struct PeriodPicker: View {
 
 private struct SummaryView: View {
     let totals: Totals
+    /// Each plan's share, when there are several (see `PlanAccount`).
+    var accounts: [(name: String, totals: Totals)] = []
 
     var body: some View {
         // A grid, so the cache figures sit under the figures they belong to.
@@ -215,6 +224,21 @@ private struct SummaryView: View {
                            help: help, small: true)
                 }
             }
+            if !accounts.isEmpty {
+                // Each plan's tokens and value, under the plan columns.
+                GridRow { Divider().gridCellColumns(3) }
+                ForEach(accounts.indices, id: \.self) { index in
+                    let account = accounts[index]
+                    GridRow {
+                        Text(account.name).lineLimit(1).truncationMode(.tail)
+                        Text(Format.tokens(account.totals.planTokens)).fixedSize()
+                        Text(Format.money(account.totals.planValue)).fixedSize()
+                    }
+                    .font(.callout)
+                    .monospacedDigit()
+                    .help(Self.accountHelp(account.name, account.totals))
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
@@ -222,6 +246,12 @@ private struct SummaryView: View {
         .help(totals.sideRequestCost >= 0.01
               ? "Includes \(Format.money(totals.sideRequestCost)) of side requests (auto-mode classifier, summaries, titles) from Claude Code's own cost tally."
               : "")
+    }
+
+    static func accountHelp(_ name: String, _ totals: Totals) -> String {
+        var text = "\(name): \(Format.tokens(totals.planTokens)) plan tokens, worth \(Format.money(totals.planValue)) at API list prices"
+        if totals.planCacheSavings >= 0.01 { text += "; the cache saved ≈ \(Format.money(totals.planCacheSavings))" }
+        return text + ". Sessions count for the plan whose Desktop started them; the others for the one Claude Code is logged in to."
     }
 }
 

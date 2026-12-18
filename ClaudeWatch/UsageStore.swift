@@ -97,7 +97,7 @@ final class UsageStore {
     var usualDesktopName: String {
         didSet {
             defaults.set(usualDesktopName, forKey: Keys.usualDesktopName)
-            updatePlanUsage()
+            rebuild()
         }
     }
 
@@ -258,7 +258,7 @@ final class UsageStore {
         let surcharge = cloudSurchargePercent / 100
         report = UsageReport.build(
             entries: scan.entries, period: period, pinned: pinned, titles: titles, live: live,
-            cloudSurcharge: surcharge, factors: factors
+            cloudSurcharge: surcharge, factors: factors, accounts: namedAccounts()
         )
         cloudCostByPeriod = UsageReport.cloudCosts(entries: scan.entries, cloudSurcharge: surcharge, factors: factors)
         planRequestCache = planRequests()
@@ -292,16 +292,21 @@ final class UsageStore {
         }
     }
 
-    private func updatePlanUsage() {
-        // Current names: a rename shows before the next read of the folders.
+    /// The plans of the folders as last read, with the current names: a rename shows before the
+    /// next read of the folders.
+    private func namedAccounts() -> [PlanAccount] {
         let names = Dictionary(uniqueKeysWithValues: DesktopFolder.names(for: desktopAccounts, usualName: usualDesktopName))
         let folders = desktopFolders.map { folder in
             var folder = folder
             folder.name = names[folder.folder] ?? folder.name
             return folder
         }
+        return PlanAccounts.build(folders, claudeCodeOrg: claudeCodeOrg)
+    }
+
+    private func updatePlanUsage() {
         let accounts = PlanAccounts.estimate(
-            PlanAccounts.build(folders, claudeCodeOrg: claudeCodeOrg),
+            namedAccounts(),
             readings: scan.limitReadings + liveReadings, plan: planRequestCache
         )
         if planAccounts != accounts { planAccounts = accounts }

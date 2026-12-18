@@ -204,7 +204,7 @@ struct DesktopAccountsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Claude Desktop accounts").font(.subheadline.weight(.semibold))
-            Text("The ▶ buttons under Desktop accounts in the menu start Claude Desktop. Add another account to run a second Desktop next to it, with its own login: it keeps its data in a folder of its own. The menu shows each account's plan limits; token and cost totals add up all accounts. Desktop doesn't officially support this, so an update could break it.")
+            Text("The ▶ buttons under Desktop accounts in the menu start Claude Desktop. Add another account to run a second Desktop next to it, with its own login: it keeps its data in a folder of its own. The menu shows each account's plan limits, and its plan tokens and their value. Desktop doesn't officially support this, so an update could break it.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

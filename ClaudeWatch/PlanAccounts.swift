@@ -87,6 +87,12 @@ enum PlanAccounts {
         return accounts
     }
 
+    /// The id of the plan a session's requests count against: the one whose Desktop started it, else
+    /// the one that owns the other sessions.
+    static func owner(of session: String, in accounts: [PlanAccount], claimed: Set<String>) -> String? {
+        accounts.first { $0.owns(session: session, claimed: claimed) }?.id
+    }
+
     /// Brings each plan up to date with the readings and requests of its own sessions.
     static func estimate(
         _ accounts: [PlanAccount], readings: [LimitReading], plan: [PlanEstimator.Usage], now: Date = .now
