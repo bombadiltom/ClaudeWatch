@@ -71,6 +71,10 @@ the features and the data sources. This file covers what you need to change the 
   that id), else the usual Desktop's. Never mix them into one plan. The menu bar follows the Desktop window
   last active (`DesktopProcess` reads its `--user-data-dir`) unless Settings picks a plan. `UsageReport.accounts`
   splits the totals by the same rule; the summary shows each plan's tokens and value.
+- **Desktop pausing its samples:** Desktop samples only while its menu bar icon was opened within the last
+  day, and says so in `~/Library/Logs/Claude/main.log` (`DesktopSampling`). All Desktop accounts write to that
+  one log, so a pause line doesn't say whose it is: the reminder goes to the plans of Desktops that were
+  running then and have no recent reading.
 - **Deleted transcripts:** Claude Code deletes transcripts after `cleanupPeriodDays`. The scanner keeps entries
   of files that disappeared, so totals don't shrink.
 - **Scanner cache:** the scanner reads incrementally (byte offset and inode per file) and caches its state in

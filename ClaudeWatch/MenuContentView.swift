@@ -414,6 +414,11 @@ struct PlanUsageView: View {
         "Claude Desktop paused its readings at \(time(since, now: now)), because its menu bar icon wasn't opened for a day. Click the icon to resume them for a day, Desktop chats and Cowork included."
     }
 
+    /// The same as a notification, whose title already says to click the icon.
+    static func pausedReminder(since: Date, plan: String?, now: Date = .now) -> String {
+        "Desktop paused its \(plan.map { "“\($0)” " } ?? "")plan readings at \(time(since, now: now)). Opening the icon once resumes them for a day."
+    }
+
     /// "Claude Code · 13:26" or "Claude Desktop · 13:26", whichever reported last, or
     /// "no new reading since Mon 13:26" for an old one. Desktop doesn't save a reading every
     /// 15 minutes all the time, even while it runs, so an old one doesn't mean it isn't running.

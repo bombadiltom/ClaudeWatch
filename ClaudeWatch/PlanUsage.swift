@@ -415,23 +415,102 @@ enum DesktopSampling {
     static let defaultLog: URL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Logs/Claude/main.log")
 
-    /// When Desktop paused its sampling, or nil if it's sampling, or the log doesn't say.
-    static func pausedSince(log: URL = defaultLog, tailBytes: Int = 1 << 20) -> Date? {
-        guard let handle = try? FileHandle(forReadingFrom: log) else { return nil }
-        defer { try? handle.close() }
-        guard let size = try? handle.seekToEnd() else { return nil }
-        try? handle.seek(toOffset: size > UInt64(tailBytes) ? size - UInt64(tailBytes) : 0)
-        guard let data = try? handle.readToEnd() else { return nil }
-        return pausedSince(in: String(decoding: data, as: UTF8.self))
+    /// What the log last said about the poll.
+    enum State: Sendable, Equatable {
+        case sampling
+        case paused(Date)
     }
 
-    /// The time of the last `[plan-usage]` line if it says the poll paused. Any later line about the
-    /// poll (resumed, or a start that configures it) means it's sampling or about to.
-    static func pausedSince(in text: String) -> Date? {
-        guard let line = text.split(separator: "\n").last(where: {
-            $0.contains("[plan-usage] background poll") || $0.contains("[plan-usage] config:")
-        }), line.contains("background poll paused") else { return nil }
-        return formatter.date(from: String(line.prefix(19)))
+    /// Follows the log. The line that matters can be days and many megabytes old, so the first update
+    /// reads the whole log (and the one before it, `main1.log`, if this one doesn't say), and later
+    /// ones only what's new.
+    struct Reader: Sendable {
+        let log: URL
+        private var state: State?
+        private var inode: UInt64?
+        private var offset: UInt64 = 0
+
+        init(log: URL = defaultLog) { self.log = log }
+
+        /// When Desktop paused its sampling, or nil if it's sampling, or the log doesn't say.
+        var pausedSince: Date? {
+            if case .paused(let date) = state { date } else { nil }
+        }
+
+        mutating func update() {
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: log.path),
+                  let inode = (attributes[.systemFileNumber] as? NSNumber)?.uint64Value,
+                  let size = (attributes[.size] as? NSNumber)?.uint64Value
+            else {
+                self = Reader(log: log)
+                return
+            }
+            if inode != self.inode || size < offset {
+                self = Reader(log: log)
+                self.inode = inode
+                let previous = log.deletingPathExtension().path + "1." + log.pathExtension
+                state = Self.read(URL(fileURLWithPath: previous), from: 0).state
+            }
+            guard size > offset else { return }
+            let new = Self.read(log, from: offset)
+            offset += new.length
+            if let newState = new.state { state = newState }
+        }
+
+        /// The last state in the complete lines after `offset`, and their length.
+        private static func read(_ log: URL, from offset: UInt64) -> (state: State?, length: UInt64) {
+            guard let handle = try? FileHandle(forReadingFrom: log) else { return (nil, 0) }
+            defer { try? handle.close() }
+            guard (try? handle.seek(toOffset: offset)) != nil, let data = try? handle.readToEnd(),
+                  let end = data.lastIndex(of: UInt8(ascii: "\n"))
+            else { return (nil, 0) }
+            let lines = data[...end]
+            return (DesktopSampling.state(in: lines), UInt64(lines.count))
+        }
+    }
+
+    /// The last `[plan-usage]` line about the poll: paused, or anything later (resumed, or a start that
+    /// configures it), which means it's sampling or about to. Searched from the end, as bytes, because
+    /// the log can be large.
+    static func state(in log: Data) -> State? {
+        var end = log.endIndex
+        while let tag = log.range(of: Data("[plan-usage] ".utf8), options: .backwards, in: log.startIndex..<end) {
+            let newline = UInt8(ascii: "\n")
+            let start = log[..<tag.lowerBound].lastIndex(of: newline).map { $0 + 1 } ?? log.startIndex
+            let stop = log[tag.upperBound...].firstIndex(of: newline) ?? log.endIndex
+            let message = String(decoding: log[tag.upperBound..<stop], as: UTF8.self)
+            if message.hasPrefix("background poll paused") {
+                let date = formatter.date(from: String(decoding: log[start..<stop].prefix(19), as: UTF8.self))
+                return date.map(State.paused)
+            }
+            if message.hasPrefix("background poll") || message.hasPrefix("config:") { return .sampling }
+            end = start
+        }
+        return nil
+    }
+
+    /// A running Claude Desktop: its data folder, and when it started.
+    struct Running: Sendable, Equatable {
+        var folder: String
+        var launched: Date?
+    }
+
+    static let reminderInterval: TimeInterval = 86_400
+
+    /// The plans to remind the user about: a click on their Desktop's menu bar icon would bring new
+    /// readings. All Desktops share one log, so it doesn't say which of them paused. It's taken to be
+    /// the ones that were running then and whose plan has no recent reading, Claude Code's included.
+    /// `reminded` holds the last reminder per plan id; each plan gets at most one a day.
+    static func plansToRemind(
+        pausedSince: Date?, running: [Running], accounts: [PlanAccount], reminded: [String: Date], now: Date = .now
+    ) -> [PlanAccount] {
+        guard let pausedSince else { return [] }
+        let folders = Set(running.filter { $0.launched.map { $0 < pausedSince } ?? true }.map(\.folder))
+        return accounts.filter { account in
+            !folders.isDisjoint(with: account.folders)
+                && account.usage.map { $0.isStale(now: now) } ?? true
+                && reminded[account.id].map { now.timeIntervalSince($0) >= reminderInterval } ?? true
+        }
     }
 
     private static let formatter: DateFormatter = {

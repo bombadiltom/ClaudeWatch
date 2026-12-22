@@ -131,7 +131,11 @@ struct SettingsView: View {
             }
             .help("0 turns the alert off. You get one notification per week.")
 
-            if (store.dailyBudget > 0 || store.planAlertPercent > 0 || store.weeklyAlertPercent > 0) && !store.notificationsAllowed {
+            Toggle("Notify when Claude Desktop pauses its readings", isOn: $store.desktopPausedAlert)
+                .toggleStyle(.checkbox)
+                .help("Claude Desktop stops recording plan usage when its menu bar icon wasn't opened for a day. The notification reminds you to click it, at most once a day, and only while Desktop runs and there's no recent reading from Claude Code either.")
+
+            if store.hasAlerts && !store.notificationsAllowed {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: "bell.slash").foregroundStyle(.orange)
                     Text("Notifications are off for ClaudeWatch.").font(.callout)

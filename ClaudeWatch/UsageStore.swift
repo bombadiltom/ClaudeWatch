@@ -56,6 +56,7 @@ final class UsageStore {
     var liveLimitsUpdated: Date? { liveReadings.map(\.date).max() }
     /// When Claude Desktop paused its plan usage samples, from its log (see `DesktopSampling`).
     private(set) var desktopPausedSince: Date?
+    private var desktopLog = DesktopSampling.Reader()
     private var desktopLogChecked = Date.distantPast
     /// The last week's plan requests, kept between scans for `refreshPlan`.
     private var planRequestCache: [PlanEstimator.Usage] = []
@@ -140,6 +141,15 @@ final class UsageStore {
         }
     }
 
+    /// Remind the user to click Claude Desktop's menu bar icon when Desktop paused its readings.
+    var desktopPausedAlert: Bool {
+        didSet {
+            defaults.set(desktopPausedAlert, forKey: Keys.desktopPausedAlert)
+            if desktopPausedAlert { requestNotificationPermission() }
+            evaluateDesktopPaused()
+        }
+    }
+
     private let scanner = TranscriptScanner()
     private var scan = ScanResult(entries: [], titles: [:])
     private var factors: [String: Double] = [:]
@@ -174,10 +184,11 @@ final class UsageStore {
         dailyBudget = defaults.double(forKey: Keys.budget)
         planAlertPercent = defaults.object(forKey: Keys.planAlert) as? Double ?? 80
         weeklyAlertPercent = defaults.object(forKey: Keys.weeklyAlert) as? Double ?? 80
+        desktopPausedAlert = defaults.object(forKey: Keys.desktopPausedAlert) as? Bool ?? true
 
         UNUserNotificationCenter.current().delegate = notificationDelegate
         Task { await updateNotificationStatus() }
-        if planAlertPercent > 0 || weeklyAlertPercent > 0 || dailyBudget > 0 { requestNotificationPermission() }
+        if hasAlerts { requestNotificationPermission() }
 
         refresh()
         timers.append(Timer.scheduledTimer(withTimeInterval: Self.scanInterval, repeats: true) { [weak self] _ in
@@ -274,21 +285,26 @@ final class UsageStore {
         let readLog = Date.now.timeIntervalSince(desktopLogChecked) > 60 && !Self.isTesting
         if readLog { desktopLogChecked = .now }
         let folders = desktopFolders
+        let desktopLog = desktopLog
         Task {
-            let (folders, readings, paused) = await Task.detached(priority: .utility) {
-                (folders.map { folder in
+            let (folders, readings, log) = await Task.detached(priority: .utility) {
+                var log = desktopLog
+                if readLog { log.update() }
+                return (folders.map { folder in
                     var folder = folder
                     folder.samples = PlanUsageReader.samples(from: Self.planFile(of: folder.folder))
                     return folder
                  },
-                 LiveLimitsReader.read(prune: false), readLog ? DesktopSampling.pausedSince() : nil)
+                 LiveLimitsReader.read(prune: false), log)
             }.value
             self.isReadingPlan = false
             self.desktopFolders = folders
             self.liveReadings = readings
-            if readLog, self.desktopPausedSince != paused { self.desktopPausedSince = paused }
+            self.desktopLog = log
+            if self.desktopPausedSince != log.pausedSince { self.desktopPausedSince = log.pausedSince }
             // Even without new readings, a window may just have reset.
             self.updatePlanUsage()
+            if readLog { self.evaluateDesktopPaused() }
         }
     }
 
@@ -463,6 +479,35 @@ final class UsageStore {
         )
     }
 
+    // MARK: - Desktop paused alert
+
+    private func evaluateDesktopPaused() {
+        guard desktopPausedAlert, let since = desktopPausedSince else { return }
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: DesktopLauncher.bundleID).compactMap { app in
+            DesktopProcess.folder(of: app.processIdentifier).map { DesktopSampling.Running(folder: $0, launched: app.launchDate) }
+        }
+        var reminded = defaults.dictionary(forKey: Keys.desktopPausedReminded) as? [String: Date] ?? [:]
+        let plans = DesktopSampling.plansToRemind(pausedSince: since, running: running, accounts: planAccounts, reminded: reminded)
+        guard !plans.isEmpty else { return }
+        for plan in plans {
+            reminded[plan.id] = .now
+            let content = UNMutableNotificationContent()
+            content.title = "Click Claude Desktop's menu bar icon"
+            content.body = PlanUsageView.pausedReminder(since: since, plan: planAccounts.count > 1 ? plan.name : nil)
+            content.sound = .default
+            // The same identifier each time, so a new reminder replaces an old one.
+            UNUserNotificationCenter.current().add(
+                UNNotificationRequest(identifier: "desktop-paused-\(plan.id)", content: content, trigger: nil)
+            )
+        }
+        defaults.set(reminded, forKey: Keys.desktopPausedReminded)
+    }
+
+    /// Whether any notification is turned on.
+    var hasAlerts: Bool {
+        dailyBudget > 0 || planAlertPercent > 0 || weeklyAlertPercent > 0 || desktopPausedAlert
+    }
+
     private static func dayKey(_ date: Date) -> String {
         let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
         return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
@@ -502,6 +547,8 @@ final class UsageStore {
         static let planAlertFired = "planAlertFired"
         static let weeklyAlert = "weeklyAlertPercent"
         static let weeklyAlertFired = "weeklyAlertFired"
+        static let desktopPausedAlert = "desktopPausedAlert"
+        static let desktopPausedReminded = "desktopPausedReminded"
     }
 }
 

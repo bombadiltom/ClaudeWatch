@@ -12,6 +12,7 @@ A menu bar app for macOS 14+ that shows how much of your Claude plan you've used
 - **Other sessions:** everything else, by project and session.
 - **Periods:** today, the last 7 days, this month, or everything.
 - **Budget alert:** an optional notification once today's AWS cost passes an amount you choose.
+- **Paused readings:** a notification when Claude Desktop stops recording your plan usage and needs a click on its menu bar icon.
 
 ## Where the numbers come from
 
@@ -75,7 +76,7 @@ Edit a pin in Settings (✎ or a double-click opens it in its own window). Give 
 - **Bedrock regional pricing.** On Bedrock, geographic inference profiles (`eu.`, `us.`, `jp.`, `au.` …) and in-region endpoints cost 10% more than the `global.` profile for current Claude models such as Opus 5.5 ([AWS docs](https://docs.aws.amazon.com/bedrock/latest/userguide/global-cross-region-inference.html)). Transcripts don't record which profile a session used, so set **Bedrock surcharge** to 10 in Settings if you use geographic profiles. Compare with AWS Cost Explorer, which lags up to a day.
 - **Deleted transcripts.** Claude Code deletes transcripts older than 30 days (`cleanupPeriodDays`). ClaudeWatch keeps the usage it has already read from them, but anything deleted before ClaudeWatch first ran is gone. To keep transcripts longer, set `"cleanupPeriodDays"` in `~/.claude/settings.json`.
 - **Claude Desktop chats** (not Code sessions) aren't stored on your Mac, so their tokens don't appear here. The plan-limit bars include them, because the plan counts all usage together.
-- **Without the plugin or the status line, plan limits can trail by 15 minutes or more.** Desktop saves a sample only every 15 minutes, and only while it runs, and it pauses its sampling when you haven't opened its menu bar icon for a day. Claude Code usage since then is estimated, but Desktop chats and Cowork keep their transcripts out of reach (Cowork's run inside its VM), so their usage, and a 5-hour window they started, only show up with Desktop's next sample. The reset time is then inferred from the transcripts ("resets about"). The plugin fixes all of that, as long as a Claude Code session is making requests. Neither file is a documented format, and both may change.
+- **Without the plugin or the status line, plan limits can trail by 15 minutes or more.** Desktop saves a sample only every 15 minutes, and only while it runs, and it pauses its sampling when you haven't opened its menu bar icon for a day (ClaudeWatch then reminds you to click it, at most once a day; turn that off in Settings). Claude Code usage since then is estimated, but Desktop chats and Cowork keep their transcripts out of reach (Cowork's run inside its VM), so their usage, and a 5-hour window they started, only show up with Desktop's next sample. The reset time is then inferred from the transcripts ("resets about"). The plugin fixes all of that, as long as a Claude Code session is making requests. Neither file is a documented format, and both may change.
 - **Prices** are built in (`ClaudeWatch/Pricing.swift`). A model that's missing shows as "unpriced" instead of guessing.
 
 ## Install with Homebrew

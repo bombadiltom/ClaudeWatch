@@ -453,25 +453,91 @@ final class DesktopSamplingTests: XCTestCase {
         return formatter.date(from: text)
     }
 
-    func testPausedUntilItResumesOrRestarts() {
-        let paused = """
-        2026-11-30 13:09:17 [info] [plan-usage] config: poll requires tray open within 86400000ms
-        2026-11-30 13:24:18 [info] [plan-usage] background poll paused: tray not opened recently
-        2026-11-30 13:30:00 [info] LocalSessions.sendMessage: sessionId=local_acme
-        """
-        XCTAssertEqual(DesktopSampling.pausedSince(in: paused), date("2026-11-30 13:24:18"))
-        XCTAssertNil(DesktopSampling.pausedSince(in: paused + "\n2026-11-30 16:53:54 [info] [plan-usage] background poll resumed"))
-        XCTAssertNil(DesktopSampling.pausedSince(in: paused + "\n2026-12-01 08:00:00 [info] [plan-usage] config: poll requires tray open within 86400000ms"))
-        XCTAssertNil(DesktopSampling.pausedSince(in: "2026-11-30 13:30:00 [info] nothing about it"))
+    private let pausedLine = "2026-11-30 13:24:18 [info] [plan-usage] background poll paused: tray not opened recently\n"
+    private let startLine = "2026-12-01 08:00:00 [info] [plan-usage] config: poll requires tray open within 86400000ms\n"
+
+    func testPausedUntilItResumesOrRestarts() throws {
+        func state(_ text: String) -> DesktopSampling.State? { DesktopSampling.state(in: Data(text.utf8)) }
+        let paused = "2026-11-30 13:09:17 [info] [plan-usage] config: poll requires tray open within 86400000ms\n"
+            + pausedLine + "2026-11-30 13:30:00 [info] LocalSessions.sendMessage: sessionId=local_acme\n"
+        XCTAssertEqual(state(paused), .paused(try XCTUnwrap(date("2026-11-30 13:24:18"))))
+        XCTAssertEqual(state(paused + "2026-11-30 14:00:00 [info] [plan-usage] something else"), .paused(try XCTUnwrap(date("2026-11-30 13:24:18"))))
+        XCTAssertEqual(state(paused + "2026-11-30 16:53:54 [info] [plan-usage] background poll resumed"), .sampling)
+        XCTAssertEqual(state(paused + startLine), .sampling)
+        XCTAssertNil(state("2026-11-30 13:30:00 [info] nothing about it"))
     }
 
-    func testReadsTheEndOfTheLog() throws {
-        let log = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".log")
-        defer { try? FileManager.default.removeItem(at: log) }
-        let filler = String(repeating: "2026-11-30 12:00:00 [info] filler\n", count: 100)
-        try (filler + "2026-11-30 13:24:18 [info] [plan-usage] background poll paused: tray not opened recently\n")
-            .write(to: log, atomically: true, encoding: .utf8)
-        XCTAssertEqual(DesktopSampling.pausedSince(log: log, tailBytes: 200), date("2026-11-30 13:24:18"))
-        XCTAssertNil(DesktopSampling.pausedSince(log: log.appendingPathExtension("missing")))
+    func testRemindsOnlyWhereAClickHelps() {
+        let now = Date.now
+        let paused = now.addingTimeInterval(-3600)
+        func account(_ id: String, folder: String, readingAge: TimeInterval?) -> PlanAccount {
+            let usage = readingAge.map { PlanUsage(limits: [], asOf: now.addingTimeInterval(-$0)) }
+            return PlanAccount(id: id, name: id, folders: [folder], usage: usage)
+        }
+        let accounts = [
+            account("home", folder: "Claude", readingAge: 4500),
+            account("acme", folder: "Claude-Acme", readingAge: 60), // Claude Code keeps it current
+            account("globex", folder: "Claude-Globex", readingAge: nil),
+        ]
+        func remind(
+            _ folders: [String], pausedSince: Date? = paused, launched: Date? = paused.addingTimeInterval(-900), reminded: [String: Date] = [:]
+        ) -> [String] {
+            DesktopSampling.plansToRemind(
+                pausedSince: pausedSince, running: folders.map { .init(folder: $0, launched: launched) },
+                accounts: accounts, reminded: reminded, now: now
+            ).map(\.id)
+        }
+        let all = ["Claude", "Claude-Acme", "Claude-Globex"]
+        XCTAssertEqual(remind(all), ["home", "globex"])
+        XCTAssertEqual(remind(["Claude"]), ["home"])
+        XCTAssertEqual(remind(["Claude"], launched: nil), ["home"])
+        XCTAssertEqual(remind([]), [], "no Desktop runs, so there's no icon to click")
+        XCTAssertEqual(remind(all, pausedSince: nil), [], "still sampling")
+        XCTAssertEqual(remind(["Claude"], launched: now.addingTimeInterval(-60)), [], "started after the pause")
+        XCTAssertEqual(remind(all, reminded: ["home": now.addingTimeInterval(-3600)]), ["globex"], "once a day each")
+        XCTAssertEqual(remind(["Claude"], reminded: ["home": now.addingTimeInterval(-86_400)]), ["home"])
+    }
+
+    func testFollowsTheLog() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let log = dir.appendingPathComponent("main.log")
+        func append(_ text: String) throws {
+            let handle = try FileHandle(forWritingTo: log)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data(text.utf8))
+        }
+        var reader = DesktopSampling.Reader(log: log)
+        reader.update()
+        XCTAssertNil(reader.pausedSince, "no log")
+
+        // The pause is far back, followed by more than a megabyte of other lines.
+        let filler = String(repeating: "2026-11-30 14:00:00 [info] filler\n", count: 40_000)
+        try (pausedLine + filler).write(to: log, atomically: true, encoding: .utf8)
+        reader.update()
+        XCTAssertEqual(reader.pausedSince, date("2026-11-30 13:24:18"))
+        try append(filler)
+        reader.update()
+        XCTAssertEqual(reader.pausedSince, date("2026-11-30 13:24:18"), "nothing new about it")
+
+        // A line that's still being written counts once it's complete.
+        try append(String(startLine.prefix(40)))
+        reader.update()
+        XCTAssertEqual(reader.pausedSince, date("2026-11-30 13:24:18"))
+        try append(String(startLine.dropFirst(40)))
+        reader.update()
+        XCTAssertNil(reader.pausedSince)
+
+        // Desktop starts a new log: the last word may be in the one before.
+        try append(pausedLine)
+        try FileManager.default.moveItem(at: log, to: dir.appendingPathComponent("main1.log"))
+        try "2026-12-01 09:00:00 [info] new log\n".write(to: log, atomically: true, encoding: .utf8)
+        reader.update()
+        XCTAssertEqual(reader.pausedSince, date("2026-11-30 13:24:18"))
+        try append(startLine)
+        reader.update()
+        XCTAssertNil(reader.pausedSince)
     }
 }
